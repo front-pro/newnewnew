@@ -428,6 +428,7 @@ function Workspace() {
         }
         catch (error) {
             setNotice(error instanceof Error ? tr(error.message) : tr("Рөлді жаңарту мүмкін болмады"));
+            throw error;
         }
     };
     const changePermissions = async (email: string, permissions: AccessModule[]) => {
@@ -437,7 +438,7 @@ function Workspace() {
             if (!response.ok) throw new Error(data.error || "Қолжетімділікті өзгерту мүмкін болмады");
             setUsers(current => current.map(item => item.email === email ? { ...item, ...data } : item));
             setNotice(tr("Қолжетімділік жаңартылды."));
-        } catch (error) { setNotice(error instanceof Error ? tr(error.message) : tr("Қолжетімділікті өзгерту мүмкін болмады")); }
+        } catch (error) { setNotice(error instanceof Error ? tr(error.message) : tr("Қолжетімділікті өзгерту мүмкін болмады")); throw error; }
     };
     const deleteTemplate = async (t: Template) => {
         try {

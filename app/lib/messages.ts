@@ -1,5 +1,13 @@
 // UI messages: Kazakh keys, Russian and English values.
 export const messages: Record<string, readonly [string, string]> = {
+  "Рұқсат жоқ": ["Нет доступа", "Access denied"],
+  "Қате": ["Ошибка", "Error"],
+  "Аккаунтты тоқтатуды растаңыз": ["Подтвердите блокировку аккаунта", "Confirm account suspension"],
+  "{name} аккаунтын уақытша тоқтатқыңыз келе ме?": ["Вы действительно хотите временно заблокировать аккаунт {name}?", "Do you want to temporarily suspend {name}'s account?"],
+  "Оның белсенді сессиялары жабылады және жүйеге кіре алмайды.": ["Все активные сеансы будут завершены, и пользователь не сможет войти.", "All active sessions will end, and the user will not be able to sign in."],
+  "Тоқтату": ["Заблокировать", "Suspend"],
+  "Пайдаланушы рөлі өзгертілді": ["Роль пользователя изменена", "User role changed"],
+  "Пайдаланушы бөлімдерінің рұқсаттары өзгертілді": ["Права доступа к разделам изменены", "Section permissions changed"],
   "Назар аударуды қажет етеді": ["Требует внимания", "Needs attention"],
   "Тексеруді немесе әрекетті қажет ететін аккаунттар": ["Аккаунты, которым нужна проверка или действие.", "Accounts that need review or action."],
   "Расталмаған аккаунттар": ["Неподтверждённые аккаунты", "Unverified accounts"],
