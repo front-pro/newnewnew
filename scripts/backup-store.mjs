@@ -19,6 +19,7 @@ try {
   try {
     const integrity = backup.prepare("PRAGMA integrity_check").get();
     if (integrity.integrity_check !== "ok") throw new Error("Backup integrity check failed");
+    if (backup.prepare("PRAGMA foreign_key_check").all().length) throw new Error("Backup has foreign key violations");
     const state = backup.prepare("SELECT 1 AS ready FROM app_state WHERE id = 1").get();
     if (!state) throw new Error("Backup has no initialized application state");
   } finally { backup.close(); }

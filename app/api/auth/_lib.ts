@@ -68,6 +68,15 @@ async function getDatabase() {
         db.exec("COMMIT");
       } catch (error) { db.exec("ROLLBACK"); throw error; }
     }
+    if (!db.prepare("SELECT 1 FROM schema_migrations WHERE version = 4").get()) {
+      db.exec("BEGIN IMMEDIATE");
+      try {
+        const state = db.prepare("SELECT payload FROM app_state WHERE id = 1").get() as { payload: string };
+        replaceRelationalRows(db, normalizeStore(JSON.parse(state.payload)));
+        db.prepare("INSERT INTO schema_migrations(version, applied_at) VALUES(4, ?)").run(new Date().toISOString());
+        db.exec("COMMIT");
+      } catch (error) { db.exec("ROLLBACK"); throw error; }
+    }
     return db;
   })();
   return databaseReady;
@@ -168,7 +177,21 @@ function replaceRelationalRows(db: DatabaseSync, store: Store) {
   const insertAnalysis = db.prepare("INSERT INTO analyses(id, owner, payload) VALUES(?, ?, ?)");
   for (const [id, item] of Object.entries(store.analyses)) insertAnalysis.run(id, item.owner, json(item));
   const insertDocument = db.prepare("INSERT INTO documents(id, owner, workspace_id, title, updated_at, deleted_at, payload) VALUES(?, ?, ?, ?, ?, ?, ?)");
-  for (const item of store.documents) insertDocument.run(item.id, item.owner, item.workspaceId || null, item.title, item.updatedAt, item.deletedAt || null, json(item));
+  const insertVersion = db.prepare("INSERT INTO document_versions(document_id, version, title, text, saved_at) VALUES(?, ?, ?, ?, ?)");
+  const insertShare = db.prepare("INSERT INTO document_shares(document_id, email, permission) VALUES(?, ?, ?)");
+  const insertGroupShare = db.prepare("INSERT INTO document_group_shares(document_id, group_id, permission) VALUES(?, ?, ?)");
+  const insertComment = db.prepare("INSERT INTO document_comments(document_id, id, author, text, created_at, clause, version) VALUES(?, ?, ?, ?, ?, ?, ?)");
+  const insertOrganization = db.prepare("INSERT INTO document_organization(document_id, user_id, folder, tags, favorite) VALUES(?, ?, ?, ?, ?)");
+  const groupIds = new Set(store.groups.map(group => group.id));
+  for (const item of store.documents) {
+    const { versions, shares, groupShares, comments, organization, ...document } = item;
+    insertDocument.run(item.id, item.owner, item.workspaceId || null, item.title, item.updatedAt, item.deletedAt || null, json(document));
+    for (const version of versions || []) insertVersion.run(item.id, version.version, version.title, version.text, version.savedAt);
+    for (const share of shares || []) insertShare.run(item.id, share.email, share.permission);
+    for (const share of groupShares || []) if (groupIds.has(share.groupId)) insertGroupShare.run(item.id, share.groupId, share.permission);
+    for (const comment of comments || []) insertComment.run(item.id, comment.id, comment.author, comment.text, comment.createdAt, comment.clause || null, comment.version ?? null);
+    for (const [userId, preferences] of Object.entries(organization || {})) insertOrganization.run(item.id, userId, preferences.folder || "", json(preferences.tags || []), preferences.favorite ? 1 : 0);
+  }
   const insertLog = db.prepare("INSERT INTO activity_log(owner, payload) VALUES(?, ?)");
   for (const item of store.log) insertLog.run(item.owner, json(item));
   const insertTrash = db.prepare("INSERT INTO history_trash(owner, payload) VALUES(?, ?)");
@@ -193,7 +216,16 @@ function readRelationalStore(db: DatabaseSync, snapshot: Store): Store {
     groups: parseRows<WorkspaceGroup>("workspace_groups"),
     templates: parseRows<Template>("templates"),
     analyses: keyedRows<{ owner: string; result: Record<string, unknown> }>("analyses", "id"),
-    documents: parseRows<SavedDocument>("documents"),
+    documents: (db.prepare("SELECT id, payload FROM documents ORDER BY rowid").all() as { id: string; payload: string }[]).map(row => {
+      const document = JSON.parse(row.payload) as Omit<SavedDocument, "versions" | "shares" | "groupShares" | "comments" | "organization">;
+      const versions = db.prepare("SELECT version, title, text, saved_at AS savedAt FROM document_versions WHERE document_id = ? ORDER BY version").all(row.id);
+      const shares = db.prepare("SELECT email, permission FROM document_shares WHERE document_id = ? ORDER BY email").all(row.id);
+      const groupShares = db.prepare("SELECT group_id AS groupId, permission FROM document_group_shares WHERE document_id = ? ORDER BY group_id").all(row.id);
+      const comments = db.prepare("SELECT id, author, text, created_at AS createdAt, clause, version FROM document_comments WHERE document_id = ? ORDER BY created_at, id").all(row.id);
+      const organizationRows = db.prepare("SELECT user_id AS userId, folder, tags, favorite FROM document_organization WHERE document_id = ? ORDER BY user_id").all(row.id) as { userId: string; folder: string; tags: string; favorite: number }[];
+      const organization = Object.fromEntries(organizationRows.map(item => [item.userId, { folder: item.folder, tags: JSON.parse(item.tags) as string[], favorite: !!item.favorite }]));
+      return { ...document, versions, shares, groupShares, comments, organization } as SavedDocument;
+    }),
     log: parseRows<HistoryLogEntry>("activity_log"),
     historyTrash: parseRows<HistoryTrashEntry>("history_trash"),
     approvals: parseRows<ApprovalFlow>("approvals"),
@@ -248,6 +280,13 @@ export async function appendAuditEvent(event: AuditEventInput) {
 export async function readWorkspaceAudit(workspaceId: string, limit = 100) {
   const db = await getDatabase();
   return db.prepare("SELECT id, workspace_id AS workspaceId, actor_id AS actorId, action, resource_type AS resourceType, resource_id AS resourceId, created_at AS createdAt, metadata FROM audit_events WHERE workspace_id = ? ORDER BY created_at DESC LIMIT ?").all(workspaceId, Math.max(1, Math.min(500, limit))).map((row: unknown) => {
+    const event = row as { metadata: string; [key: string]: unknown };
+    return { ...event, metadata: JSON.parse(event.metadata) };
+  });
+}
+export async function readRecentAuditEvents(limit = 500) {
+  const db = await getDatabase();
+  return db.prepare("SELECT id, workspace_id AS workspaceId, actor_id AS actorId, action, resource_type AS resourceType, resource_id AS resourceId, created_at AS createdAt, metadata FROM audit_events ORDER BY created_at DESC, id DESC LIMIT ?").all(Math.max(1, Math.min(5000, limit))).map((row: unknown) => {
     const event = row as { metadata: string; [key: string]: unknown };
     return { ...event, metadata: JSON.parse(event.metadata) };
   });

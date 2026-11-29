@@ -101,6 +101,7 @@ export async function handleWorkspaceRequest(request: Request, path: string[]) {
     }
     if (path.length === 3 && method === "DELETE") {
       if (!isAdmin(store, workspaceId, user.id)) return fail("Компания әкімшісінің рұқсаты қажет", 403);
+      for (const document of store.documents) document.groupShares = (document.groupShares || []).filter(share => share.groupId !== group.id);
       store.groups = store.groups.filter(item => item.id !== group.id); await writeStore(store);
       await appendAuditEvent({ workspaceId, actorId: user.id, action: "workspace.group_delete", resourceType: "group", resourceId: group.id });
       return json({ ok: true });

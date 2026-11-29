@@ -9,8 +9,8 @@
   scripts/styles for the application shell; move inline bootstrapping to nonce or
   hash-based CSP before tightening that policy further.
 - The runtime database is `agent.sqlite`. On first startup, an existing `agent.json` is imported once and retained as a legacy copy. Keep a separate backup before moving a production data directory.
-- The SQLite tables and indexes are declared in `app/api/auth/schema.ts`. Startup migration 3 copies the existing `app_state` data into separate account, session, workspace, document, template, analysis, approval, and activity tables. The database file is created at `.data/agent.sqlite` by default (or under `KT_AGENT_DATA_DIR`); it is not a source file and is ignored by Git.
-- `npm run build` creates the production build. It uses webpack because the current Turbopack CSS worker fails during production builds in this environment.
+- The SQLite tables and indexes are declared in `app/api/auth/schema.ts`. Startup migration 3 copies existing `app_state` data into relational entity tables; migration 4 separates document versions, shares, group shares, comments, and per-user organization settings into child tables while preserving the original snapshot. Foreign keys cascade document deletion to those child rows, and SQL audit events are append-only. The database file is created at `.data/agent.sqlite` by default (or under `KT_AGENT_DATA_DIR`); it is not a source file and is ignored by Git.
+- `npm run build` creates the production build with webpack (`next build --webpack`).
 
 ## Production environment
 
@@ -31,7 +31,7 @@ Create a consistent SQLite backup while the application may be running:
 node scripts/backup-store.mjs C:\secure-backups\agent-2026-11-09.sqlite
 ```
 
-The backup command uses SQLite `VACUUM INTO`, validates database integrity and application state, and refuses to overwrite a destination file. Store the result outside the application directory with restricted access.
+The backup command uses SQLite `VACUUM INTO`, validates database integrity, foreign-key consistency, and application state, and refuses to overwrite a destination file. Store the result outside the application directory with restricted access.
 
 Restore only during a maintenance window with the app stopped:
 
@@ -39,7 +39,7 @@ Restore only during a maintenance window with the app stopped:
 node scripts/restore-store.mjs C:\secure-backups\agent-2026-11-09.sqlite --apply
 ```
 
-Restore validates the backup before replacing the live database and retains the previous database and SQLite sidecars beside it as a rollback copy. Do not start another app process during restore.
+Restore validates database integrity, foreign-key consistency, and application state before replacing the live database, then retains the previous database and SQLite sidecars beside it as a rollback copy. Do not start another app process during restore.
 
 ## Email provider contract
 

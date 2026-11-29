@@ -15,6 +15,7 @@ function validate(file) {
   const db = new DatabaseSync(file, { readOnly: true });
   try {
     if (db.prepare("PRAGMA integrity_check").get().integrity_check !== "ok") throw new Error("SQLite integrity check failed");
+    if (db.prepare("PRAGMA foreign_key_check").all().length) throw new Error("Database has foreign key violations");
     if (!db.prepare("SELECT 1 AS ready FROM app_state WHERE id = 1").get()) throw new Error("Database has no initialized application state");
   } finally { db.close(); }
 }

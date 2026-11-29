@@ -34,6 +34,32 @@ export const databaseSchema = `
     id TEXT PRIMARY KEY, owner TEXT NOT NULL, workspace_id TEXT, title TEXT NOT NULL,
     updated_at TEXT NOT NULL, deleted_at TEXT, payload TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS document_versions (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    version INTEGER NOT NULL, title TEXT NOT NULL, text TEXT NOT NULL, saved_at TEXT NOT NULL,
+    PRIMARY KEY (document_id, version)
+  );
+  CREATE TABLE IF NOT EXISTS document_shares (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    email TEXT NOT NULL, permission TEXT NOT NULL CHECK (permission IN ('viewer','commenter','editor')),
+    PRIMARY KEY (document_id, email)
+  );
+  CREATE TABLE IF NOT EXISTS document_group_shares (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    group_id TEXT NOT NULL REFERENCES workspace_groups(id) ON DELETE CASCADE,
+    permission TEXT NOT NULL CHECK (permission IN ('viewer','commenter','editor')),
+    PRIMARY KEY (document_id, group_id)
+  );
+  CREATE TABLE IF NOT EXISTS document_comments (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    id TEXT NOT NULL, author TEXT NOT NULL, text TEXT NOT NULL, created_at TEXT NOT NULL,
+    clause TEXT, version INTEGER, PRIMARY KEY (document_id, id)
+  );
+  CREATE TABLE IF NOT EXISTS document_organization (
+    document_id TEXT NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL, folder TEXT NOT NULL DEFAULT '', tags TEXT NOT NULL DEFAULT '[]', favorite INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (document_id, user_id)
+  );
   CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, document_id TEXT NOT NULL, workspace_id TEXT, requested_by TEXT NOT NULL, payload TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, payload TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS history_trash (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, payload TEXT NOT NULL);
@@ -43,4 +69,9 @@ export const databaseSchema = `
   CREATE INDEX IF NOT EXISTS idx_documents_workspace_updated ON documents(workspace_id, updated_at DESC);
   CREATE INDEX IF NOT EXISTS idx_activity_owner ON activity_log(owner, id DESC);
   CREATE INDEX IF NOT EXISTS idx_analyses_owner ON analyses(owner);
+  CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at DESC, id DESC);
+  CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_events(actor_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_document_versions_saved ON document_versions(document_id, saved_at DESC);
+  CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
+  CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
 `;
