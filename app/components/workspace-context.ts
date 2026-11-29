@@ -2,7 +2,7 @@ import type { DocumentDetail, DocumentVersion } from "../lib/documents";
 import type { AccessModule } from "../lib/access-control";
 import type { ChangeEvent, Dispatch, FormEvent, ReactNode, SetStateAction } from "react";
 
-export type Tab = "dashboard" | "profile" | "compare" | "documents" | "templates" | "template-editor" | "editor" | "history" | "approvals" | "company" | "users";
+export type Tab = "dashboard" | "profile" | "compare" | "documents" | "templates" | "template-editor" | "editor" | "history" | "approvals" | "company" | "users" | "admin-analytics" | "admin-users" | "admin-roles" | "admin-documents" | "admin-templates" | "admin-audit" | "admin-settings";
 export type CompanyWorkspace = { id: string; name: string; role: "admin" | "member" };
 export type TemplateDesign = { theme: "classic" | "modern" | "minimal"; accent: string };
 export type Template = { id: number; title: string; desc: string; body: string; access: string; owner?: string; locked?: boolean; category?: "document" | "table"; design?: TemplateDesign };

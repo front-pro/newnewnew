@@ -20,7 +20,7 @@ export default function MainContent({ props }: { props: WorkspaceProps }) {
   const { tab, sessionUser, setNotice } = props;
   const { tr } = useLanguage();
 
-  return <main key={tab} className={tab === "company" ? "page-enter" : "mx-auto max-w-7xl page-enter space-y-6 px-4 py-7 md:px-8"}>
+  return <main className={tab === "company" ? "page-enter" : "mx-auto max-w-7xl page-enter space-y-6 px-4 py-7 md:px-8"}>
     {props.canGoBack && <button onClick={props.goBackTab} aria-label={tr("Алдыңғы бетке қайту")} title={tr("Алдыңғы бетке қайту")} className="group -ml-1 inline-flex size-9 items-center justify-center rounded-lg text-slate-600 transition hover:bg-white hover:text-blue-600 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"><Icon name="arrowLeft" className="size-5 transition-transform group-hover:-translate-x-0.5"/></button>}
     {tab === "dashboard" && <Dashboard key={sessionUser?.id || "guest"} props={props} />}
     {tab === "documents" && <DocumentsPage key={sessionUser?.id || "guest"} props={props} />}
@@ -33,6 +33,6 @@ export default function MainContent({ props }: { props: WorkspaceProps }) {
     {tab === "history" && <HistoryPage props={props} />}
     {tab === "approvals" && sessionUser && <ApprovalInbox setNotice={setNotice} />}
     {tab === "profile" && <AccountSettingsPage props={props} />}
-    {tab === "users" && <AdminPanel props={props} />}
+    {(["users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"] as string[]).includes(tab) && <AdminPanel props={props} />}
   </main>;
 }

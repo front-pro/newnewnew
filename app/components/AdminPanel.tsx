@@ -43,10 +43,16 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [overviewError, setOverviewError] = useState("");
   const [analyticsDays, setAnalyticsDays] = useState(14);
-  const [adminSection, setAdminSection] = useState<"overview" | "users" | "roles" | "documents" | "workflows" | "audit" | "settings">("overview");
+  const sectionByTab = { users: "home", "admin-analytics": "overview", "admin-users": "users", "admin-roles": "roles", "admin-documents": "documents", "admin-templates": "workflows", "admin-audit": "audit", "admin-settings": "settings" } as const;
+  const adminSection = sectionByTab[props.tab as keyof typeof sectionByTab] || "home";
+  const setAdminSection = (section: "overview" | "users" | "roles" | "documents" | "workflows" | "audit" | "settings") => props.setTab(({ overview: "admin-analytics", users: "admin-users", roles: "admin-roles", documents: "admin-documents", workflows: "admin-templates", audit: "admin-audit", settings: "admin-settings" } as const)[section]);
   const [openingAccount, setOpeningAccount] = useState<string | null>(null);
   const [records, setRecords] = useState<Record<string, Record<string, string | number>[]> >({});
   const [recordsError, setRecordsError] = useState("");
+  useEffect(() => {
+    if (props.sessionUser?.role !== "admin") return;
+    fetch("/api/users", { cache: "no-store" }).then(response => response.json()).then(data => setUserCounts(data.counts || { total: 0, verified: 0, admin: 0, employee: 0 })).catch(() => {});
+  }, [props.sessionUser?.role]);
   useEffect(() => {
     if (adminSection !== "users" || props.sessionUser?.role !== "admin") return;
     let alive = true;
@@ -129,10 +135,10 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     </header>
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {[["Барлық пайдаланушы", props.users.length, "users", "slate"], ["Әкімшілер", admins, "shield", "violet"], ["Қызметкерлер", employees, "company", "blue"], ["Расталған аккаунттар", verifiedCount, "check", "emerald"]].map(([label, value, icon, tone]) => <div key={String(label)} className={`${card} flex items-center gap-4 p-4`}><span className={`flex size-11 items-center justify-center rounded-xl ${tone === "violet" ? "bg-violet-50 text-violet-700" : tone === "blue" ? "bg-blue-50 text-blue-700" : tone === "emerald" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}><Icon name={String(icon) as "users" | "shield" | "company" | "check"}/></span><div><p className="text-xs text-slate-500">{tr(String(label))}</p><p className="mt-1 text-2xl font-bold">{value}</p></div></div>)}
+      {[["Барлық пайдаланушы", userCounts.total, "users", "slate"], ["Әкімшілер", admins, "shield", "violet"], ["Қызметкерлер", employees, "company", "blue"], ["Расталған аккаунттар", verifiedCount, "check", "emerald"]].map(([label, value, icon, tone]) => <div key={String(label)} className={`${card} flex items-center gap-4 p-4`}><span className={`flex size-11 items-center justify-center rounded-xl ${tone === "violet" ? "bg-violet-50 text-violet-700" : tone === "blue" ? "bg-blue-50 text-blue-700" : tone === "emerald" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}><Icon name={String(icon) as "users" | "shield" | "company" | "check"}/></span><div><p className="text-xs text-slate-500">{tr(String(label))}</p><p className="mt-1 text-2xl font-bold">{value}</p></div></div>)}
     </div>
 
-    <nav aria-label={tr("Әкімші бөлімдері")} className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">{([["overview", "Шолу және аналитика", "settings"], ["users", "Пайдаланушылар", "users"], ["roles", "Рөлдер мен құқықтар", "shield"], ["documents", "Құжаттар", "file"], ["workflows", "Үлгілер және workflow", "template"], ["audit", "Аудит журналы", "history"], ["settings", "Баптаулар", "settings"]] as const).map(([id, label, icon]) => <button key={id} onClick={() => setAdminSection(id)} aria-current={adminSection === id ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${adminSection === id ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-50"}`}><Icon name={icon} className="size-4"/>{tr(label)}</button>)}</nav>
+    {adminSection !== "home" && <header className="border-b border-slate-200 pb-4"><h2 className="text-2xl font-bold">{tr(({ overview: "Шолу және аналитика", users: "Пайдаланушылар", roles: "Рөлдер мен құқықтар", documents: "Құжаттар", workflows: "Үлгілер және құжат айналымы", audit: "Аудит журналы", settings: "Баптаулар" } as const)[adminSection])}</h2><p className="mt-1 text-sm text-slate-500">{tr(({ overview: "Сайттың жалпы күйі мен жұмыс көрсеткіштері.", users: "Пайдаланушы аккаунттарын қарау және басқару.", roles: "Рөлдер мен бөлімдерге қолжетімділік.", documents: "Әкімшіге қолжетімді құжаттар тізілімі.", workflows: "Құжат үлгілері мен бекіту ағыны.", audit: "Жүйеде тіркелген әкімшілік әрекеттер.", settings: "Әкімші панелінің жүйелік баптаулары." } as const)[adminSection])}</p></header>}
 
     {adminSection === "overview" && <><section className={`${card} space-y-4`} aria-label={tr("Сайттың жалпы күйі")}>
       <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">{tr("Сайттың жалпы күйі")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Сервер, сақтау және соңғы пайдаланушы әрекеттері · 30 секунд сайын жаңарады")}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${overview && !overviewError ? "bg-emerald-50 text-emerald-700" : overviewError ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-500"}`}>{tr(overviewError ? "Көрсеткіштер қолжетімсіз" : overview ? "Сервер жұмыс істеп тұр" : "Жүктелуде…")}</span></div>

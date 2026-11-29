@@ -15,7 +15,7 @@ import { LanguageProvider, useLanguage } from "./components/LanguageProvider";
 import { ThemeProvider } from "./components/ThemeProvider";
 import type { DocumentDetail, DocumentVersion } from "./lib/documents";
 import { canAccessModule, type AccessModule } from "./lib/access-control";
-type Tab = "dashboard" | "profile" | "compare" | "documents" | "templates" | "template-editor" | "editor" | "history" | "approvals" | "company" | "users";
+type Tab = import("./components/workspace-context").Tab;
 type Template = {
     id: number;
     title: string;
@@ -80,32 +80,33 @@ function Workspace() {
     const [templateQuery, setTemplateQuery] = useState("");
     const [tab, setTabState] = useState<Tab>("dashboard");
     const tabHistory = useRef<Tab[]>([]);
+    const [canGoBack, setCanGoBack] = useState(false);
     useEffect(() => {
-        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "users"];
+        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"];
         const readLocation = () => {
-            const requested = new URL(window.location.href).searchParams.get("page") as Tab | null;
+            const adminPages: Record<string, Tab> = { "/admin": "users", "/admin/analytics": "admin-analytics", "/admin/users": "admin-users", "/admin/roles": "admin-roles", "/admin/documents": "admin-documents", "/admin/templates": "admin-templates", "/admin/audit": "admin-audit", "/admin/settings": "admin-settings" };
+            const requested = adminPages[window.location.pathname] || (window.location.pathname.startsWith("/admin/users/") ? "admin-users" : new URL(window.location.href).searchParams.get("page") as Tab | null);
             if (requested && validTabs.includes(requested)) setTabState(requested);
             else setTabState("dashboard");
         };
         readLocation();
-        window.addEventListener("popstate", readLocation);
-        return () => window.removeEventListener("popstate", readLocation);
+        const handlePopState = () => { tabHistory.current.pop(); readLocation(); setCanGoBack(tabHistory.current.length > 0); };
+        window.addEventListener("popstate", handlePopState);
+        return () => window.removeEventListener("popstate", handlePopState);
     }, []);
     const setTab: Dispatch<SetStateAction<Tab>> = action => {
         const next = typeof action === "function" ? action(tab) : action;
         if (next !== tab) {
             tabHistory.current.push(tab);
-            const url = next === "dashboard" ? "/" : `/?page=${encodeURIComponent(next)}`;
+            setCanGoBack(true);
+            const adminPaths: Partial<Record<Tab, string>> = { users: "/admin", "admin-analytics": "/admin/analytics", "admin-users": "/admin/users", "admin-roles": "/admin/roles", "admin-documents": "/admin/documents", "admin-templates": "/admin/templates", "admin-audit": "/admin/audit", "admin-settings": "/admin/settings" };
+            const url = adminPaths[next] || (next === "dashboard" ? "/" : `/?page=${encodeURIComponent(next)}`);
             window.history.pushState({ page: next }, "", url);
         }
         setTabState(next);
     };
     const goBackTab = () => {
-        const previous = tabHistory.current.pop();
-        if (previous) {
-            setTabState(previous);
-            window.history.replaceState({ page: previous }, "", previous === "dashboard" ? "/" : `/?page=${encodeURIComponent(previous)}`);
-        }
+        if (tabHistory.current.length) window.history.back();
     };
     const [workspaces, setWorkspaces] = useState<CompanyWorkspace[]>([]);
     const [activeWorkspaceId, setActiveWorkspaceId] = useState<string | null>(null);
@@ -455,13 +456,13 @@ function Workspace() {
     const filteredTemplates = templates.filter(t => matchesSearch(templateQuery, [t.title, t.desc, t.locked ? "" : t.body, t.owner], locale));
     const filteredTemplateCount = filteredTemplates.length;
     const cards = filteredTemplates.map(template => <TemplateCard key={template.id} template={template} onOpen={()=>setOpenTemplate(template)} onUse={()=>void editTemplate(template)} onDownload={()=>downloadText(template.body, `template-${template.id}.txt`)} onDelete={!template.locked && sessionUser && (sessionUser.role === "admin" || template.owner === sessionUser.email) ? ()=>void deleteTemplate(template) : undefined}/>);
-    const viewProps: WorkspaceProps = { nav, tab, setTab, goBackTab, canGoBack: tabHistory.current.length > 0, workspaces, setWorkspaces, activeWorkspaceId, setActiveWorkspaceId, setOpenTemplate, sessionUser, setSessionUser, isImpersonating, startImpersonation, stopImpersonation, logout, setAuthMode, a, setA, b, setB, report, analysisBusy, analysisSources, templates, editorText, setEditorText, editorTitle, setEditorTitle, editorKey, documentId, editorVersion, editorBusy, newDocument, openDocument, onDocumentsSaved, onDocumentDeleted, openTemplate, notice, setNotice, history, setHistory, templateQuery, setTemplateQuery, filteredTemplateCount, users, refreshUsers, templateTitle, setTemplateTitle, templateDesc, setTemplateDesc, templateBody, setTemplateBody, templateAccess, setTemplateAccess, templateCategory, setTemplateCategory, templateDesign, setTemplateDesign, templateEditingId, setTemplateEditingId, beginTemplateDesign, startAnalysis, openAnalysis, handleFile, editTemplate, saveEditor, exportReport, createTemplate, changeRole, changePermissions, deleteTemplate, downloadText, cards, authMode, submitAuth, authName, setAuthName, authEmail, setAuthEmail, authPassword, setAuthPassword, authToken, setAuthToken, authBusy, resendVerification };
+    const viewProps: WorkspaceProps = { nav, tab, setTab, goBackTab, canGoBack, workspaces, setWorkspaces, activeWorkspaceId, setActiveWorkspaceId, setOpenTemplate, sessionUser, setSessionUser, isImpersonating, startImpersonation, stopImpersonation, logout, setAuthMode, a, setA, b, setB, report, analysisBusy, analysisSources, templates, editorText, setEditorText, editorTitle, setEditorTitle, editorKey, documentId, editorVersion, editorBusy, newDocument, openDocument, onDocumentsSaved, onDocumentDeleted, openTemplate, notice, setNotice, history, setHistory, templateQuery, setTemplateQuery, filteredTemplateCount, users, refreshUsers, templateTitle, setTemplateTitle, templateDesc, setTemplateDesc, templateBody, setTemplateBody, templateAccess, setTemplateAccess, templateCategory, setTemplateCategory, templateDesign, setTemplateDesign, templateEditingId, setTemplateEditingId, beginTemplateDesign, startAnalysis, openAnalysis, handleFile, editTemplate, saveEditor, exportReport, createTemplate, changeRole, changePermissions, deleteTemplate, downloadText, cards, authMode, submitAuth, authName, setAuthName, authEmail, setAuthEmail, authPassword, setAuthPassword, authToken, setAuthToken, authBusy, resendVerification };
     const dismissNotice = () => setNotice("");
     return <div className="workspace-shell min-h-screen text-slate-900">
     <Toast message={notice} dismiss={dismissNotice} />
     {isImpersonating && <div role="status" className="sticky top-0 z-50 flex flex-wrap items-center justify-between gap-3 bg-amber-400 px-4 py-2.5 text-sm font-semibold text-amber-950 shadow-md"><span>{tr("Сіз пайдаланушы аккаунтын әкімші ретінде қарап отырсыз")}: {sessionUser?.name} · {sessionUser?.email}</span><button onClick={() => void stopImpersonation().catch(error => setNotice(tr(error instanceof Error ? error.message : "Әкімші аккаунтына оралу мүмкін болмады")))} className="rounded-lg bg-amber-950 px-3 py-1.5 text-xs font-bold text-white hover:bg-amber-900">{tr("Әкімшіге оралу")}</button></div>}
     <AppHeader props={viewProps}/>
-    <div className={`app-content ${tab === "company" ? "" : "xl:ml-64"}`}><MainContent props={viewProps}/><AppFooter /></div>
+    <div className={`app-content ${tab === "company" ? "" : "lg:ml-64"}`}><MainContent props={viewProps}/><AppFooter /></div>
     <AuthDialog props={viewProps}/>
   </div>;
 }
