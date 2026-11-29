@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import os from "node:os";
-import { consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readRecentRegistrationDates, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
+import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readRecentRegistrationDates, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
 import type { Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
@@ -306,7 +306,16 @@ async function handle(request: Request) {
         const nextRole = String(body.role); if (!["user", "employee", "admin"].includes(nextRole)) return fail("Рөл қате");
         if (email === user.email) return fail("Өз рөліңізді өзгертуге болмайды");
         if (target.role === "admin" && nextRole !== "admin" && !target.suspendedAt && store.users.filter(item => item.role === "admin" && !item.suspendedAt).length <= 1) return fail("Жүйеде кемінде бір белсенді әкімші қалуы керек", 409);
-        if (target.role !== nextRole) { target.role = nextRole as User["role"]; delete target.permissions; }
+        if (target.role !== nextRole) {
+          const previousRole = target.role;
+          target.role = nextRole as User["role"];
+          if (previousRole === "admin") {
+            const savedPermissions = Array.isArray(target.permissions) ? target.permissions.filter(value => accessModules.includes(value)) : [];
+            target.permissions = savedPermissions.length ? savedPermissions : ["dashboard"];
+          }
+          store.log.push({ owner: user.email, type: "Әкімші аудиті", tone: "blue", title: "Пайдаланушы рөлі өзгертілді", meta: `${stamp()} · ${target.email} · ${previousRole} → ${nextRole}` });
+          await appendAuditEvent({ actorId: user.id, action: "admin.user.role_change", resourceType: "user", resourceId: target.id, metadata: { targetEmail: target.email, fromRole: previousRole, toRole: nextRole } });
+        }
       }
       if (body.suspended !== undefined) {
         if (typeof body.suspended !== "boolean") return fail("Аккаунт күйі қате");
@@ -316,15 +325,23 @@ async function handle(request: Request) {
           target.suspendedAt = new Date().toISOString();
           for (const [token, session] of Object.entries(store.sessions)) if (sessionUserId(session) === target.id) delete store.sessions[token];
           store.log.push({ owner: user.email, type: "Әкімші аудиті", tone: "rose", title: "Пайдаланушы аккаунты уақытша тоқтатылды", meta: `${stamp()} · ${target.email}` });
+          await appendAuditEvent({ actorId: user.id, action: "admin.user.suspend", resourceType: "user", resourceId: target.id, metadata: { targetEmail: target.email } });
         } else if (!body.suspended && target.suspendedAt) {
           target.suspendedAt = null;
           store.log.push({ owner: user.email, type: "Әкімші аудиті", tone: "blue", title: "Пайдаланушы аккаунты қайта қосылды", meta: `${stamp()} · ${target.email}` });
+          await appendAuditEvent({ actorId: user.id, action: "admin.user.reactivate", resourceType: "user", resourceId: target.id, metadata: { targetEmail: target.email } });
         }
       }
       if (body.permissions !== undefined) {
         if (!Array.isArray(body.permissions) || body.permissions.some((value: unknown) => typeof value !== "string" || !accessModules.includes(value as typeof accessModules[number]))) return fail("Рұқсаттар тізімі қате");
         if (target.role === "admin") return fail("Әкімшіге барлық бөлімдер қолжетімді");
-        target.permissions = [...new Set(body.permissions as typeof accessModules[number][])];
+        const previousPermissions = effectivePermissions(target);
+        const nextPermissions = [...new Set(body.permissions as typeof accessModules[number][])];
+        target.permissions = nextPermissions;
+        if (previousPermissions.join(",") !== nextPermissions.join(",")) {
+          store.log.push({ owner: user.email, type: "Әкімші аудиті", tone: "blue", title: "Пайдаланушы бөлімдерінің рұқсаттары өзгертілді", meta: `${stamp()} · ${target.email} · ${previousPermissions.join(", ")} → ${nextPermissions.join(", ")}` });
+          await appendAuditEvent({ actorId: user.id, action: "admin.user.permissions_change", resourceType: "user", resourceId: target.id, metadata: { targetEmail: target.email, fromPermissions: previousPermissions.join(","), toPermissions: nextPermissions.join(",") } });
+        }
       }
       await writeStore(store);
       return json({ name: target.name, email: target.email, role: target.role, permissions: effectivePermissions(target), emailVerified: !!target.emailVerifiedAt, suspendedAt: target.suspendedAt || null });
