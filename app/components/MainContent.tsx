@@ -33,6 +33,6 @@ export default function MainContent({ props }: { props: WorkspaceProps }) {
     {tab === "history" && <HistoryPage props={props} />}
     {tab === "approvals" && sessionUser && <ApprovalInbox setNotice={setNotice} />}
     {tab === "profile" && <AccountSettingsPage props={props} />}
-    {tab === "users" && <AdminPanel props={props} />}
+    {(["users", "admin-users", "admin-roles", "admin-documents", "admin-workflows", "admin-audit", "admin-settings"] as string[]).includes(tab) && <AdminPanel props={props} />}
   </main>;
 }

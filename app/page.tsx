@@ -15,7 +15,7 @@ import { LanguageProvider, useLanguage } from "./components/LanguageProvider";
 import { ThemeProvider } from "./components/ThemeProvider";
 import type { DocumentDetail, DocumentVersion } from "./lib/documents";
 import { canAccessModule, type AccessModule } from "./lib/access-control";
-type Tab = "dashboard" | "profile" | "compare" | "documents" | "templates" | "template-editor" | "editor" | "history" | "approvals" | "company" | "users";
+type Tab = "dashboard" | "profile" | "compare" | "documents" | "templates" | "template-editor" | "editor" | "history" | "approvals" | "company" | "users" | "admin-users" | "admin-roles" | "admin-documents" | "admin-workflows" | "admin-audit" | "admin-settings";
 type Template = {
     id: number;
     title: string;
@@ -81,7 +81,7 @@ function Workspace() {
     const [tab, setTabState] = useState<Tab>("dashboard");
     const tabHistory = useRef<Tab[]>([]);
     useEffect(() => {
-        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "users"];
+        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "users", "admin-users", "admin-roles", "admin-documents", "admin-workflows", "admin-audit", "admin-settings"];
         const readLocation = () => {
             const requested = new URL(window.location.href).searchParams.get("page") as Tab | null;
             if (requested && validTabs.includes(requested)) setTabState(requested);
@@ -207,7 +207,7 @@ function Workspace() {
         Tab,
         string
     ][] = activeWorkspaceId ? [["company", tr("Компаниялық жұмыс орны")], ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string]] : []), ...(sessionUser && workspaces.length === 0 ? [["company", tr("Компаниялық жұмыс орны")] as [Tab, string]] : [])];
-    const nav: [Tab, string][] = sessionUser?.role === "admin" ? [["users", tr("Басқару тақтасы")]] : allNav.filter(([id]) => id !== "users" && (id === "template-editor" || canAccessModule(sessionUser, id)));
+    const nav: [Tab, string][] = sessionUser?.role === "admin" ? [["users", tr("Басқару тақтасы")], ["admin-users", tr("Пайдаланушылар")], ["admin-roles", tr("Рөлдер мен құқықтар")], ["admin-documents", tr("Құжаттар")], ["admin-workflows", tr("Үлгілер және workflow")], ["admin-audit", tr("Аудит журналы")], ["admin-settings", tr("Баптаулар")]] : allNav.filter(([id]) => id !== "users" && (id === "template-editor" || canAccessModule(sessionUser, id)));
     const handleFile = (setter: (s: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file)

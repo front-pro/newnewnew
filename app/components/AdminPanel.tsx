@@ -11,6 +11,9 @@ import AdminAnalytics, { type AdminActivity, type AdminRoleCount, type Analytics
 import AdminSettings from "./AdminSettings";
 
 type AdminOverview = { capturedAt: string; uptimeSeconds: number; days: number; daily: AnalyticsPoint[]; roles: AdminRoleCount[]; verification: { verified: number; unverified: number }; approvalMetrics: { pending: number; completed: number; averageHours: number }; memory: { rssBytes: number; heapUsedBytes: number; heapTotalBytes: number; systemUsedBytes: number; systemTotalBytes: number }; cpu: { cores: number; loadAverage: number[] }; counts: { users: number; verifiedUsers: number; documents: number; templates: number; analyses: number; liveSessions: number }; activity: AdminActivity[] };
+type AdminSection = "overview" | "users" | "roles" | "documents" | "workflows" | "audit" | "settings";
+const sectionTabs: Record<AdminSection, WorkspaceProps["tab"]> = { overview: "users", users: "admin-users", roles: "admin-roles", documents: "admin-documents", workflows: "admin-workflows", audit: "admin-audit", settings: "admin-settings" };
+const sectionForTab = (tab: WorkspaceProps["tab"]): AdminSection => (Object.entries(sectionTabs).find(([, page]) => page === tab)?.[0] as AdminSection | undefined) || "overview";
 const formatBytes = (bytes: number) => bytes < 1024 ** 3 ? `${(bytes / 1024 ** 2).toFixed(0)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const formatUptime = (seconds: number) => `${Math.floor(seconds / 86400)}d ${Math.floor(seconds % 86400 / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
 
@@ -43,7 +46,8 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [overview, setOverview] = useState<AdminOverview | null>(null);
   const [overviewError, setOverviewError] = useState("");
   const [analyticsDays, setAnalyticsDays] = useState(14);
-  const [adminSection, setAdminSection] = useState<"overview" | "users" | "roles" | "documents" | "workflows" | "audit" | "settings">("overview");
+  const adminSection = sectionForTab(props.tab);
+  const setAdminSection = (section: AdminSection) => props.setTab(sectionTabs[section]);
   const [openingAccount, setOpeningAccount] = useState<string | null>(null);
   const [records, setRecords] = useState<Record<string, Record<string, string | number>[]> >({});
   const [recordsError, setRecordsError] = useState("");
@@ -135,8 +139,6 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
       {[["Барлық пайдаланушы", props.users.length, "users", "slate"], ["Әкімшілер", admins, "shield", "violet"], ["Қызметкерлер", employees, "company", "blue"], ["Расталған аккаунттар", verifiedCount, "check", "emerald"]].map(([label, value, icon, tone]) => <div key={String(label)} className={`${card} flex items-center gap-4 p-4`}><span className={`flex size-11 items-center justify-center rounded-xl ${tone === "violet" ? "bg-violet-50 text-violet-700" : tone === "blue" ? "bg-blue-50 text-blue-700" : tone === "emerald" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}><Icon name={String(icon) as "users" | "shield" | "company" | "check"}/></span><div><p className="text-xs text-slate-500">{tr(String(label))}</p><p className="mt-1 text-2xl font-bold">{value}</p></div></div>)}
     </div>
-
-    <nav aria-label={tr("Әкімші бөлімдері")} className="flex flex-wrap gap-2 rounded-2xl border border-slate-200 bg-white p-2 shadow-sm">{([["overview", "Шолу және аналитика", "settings"], ["users", "Пайдаланушылар", "users"], ["roles", "Рөлдер мен құқықтар", "shield"], ["documents", "Құжаттар", "file"], ["workflows", "Үлгілер және workflow", "template"], ["audit", "Аудит журналы", "history"], ["settings", "Баптаулар", "settings"]] as const).map(([id, label, icon]) => <button key={id} onClick={() => setAdminSection(id)} aria-current={adminSection === id ? "page" : undefined} className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition ${adminSection === id ? "bg-blue-600 text-white shadow-sm" : "text-slate-600 hover:bg-slate-50"}`}><Icon name={icon} className="size-4"/>{tr(label)}</button>)}</nav>
 
     {adminSection === "overview" && <><section className={`${card} space-y-4`} aria-label={tr("Сайттың жалпы күйі")}>
       <div className="flex flex-wrap items-start justify-between gap-2"><div><h2 className="text-lg font-semibold">{tr("Сайттың жалпы күйі")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Сервер, сақтау және соңғы пайдаланушы әрекеттері · 30 секунд сайын жаңарады")}</p></div><span className={`rounded-full px-3 py-1 text-xs font-semibold ${overview && !overviewError ? "bg-emerald-50 text-emerald-700" : overviewError ? "bg-rose-50 text-rose-700" : "bg-slate-100 text-slate-500"}`}>{tr(overviewError ? "Көрсеткіштер қолжетімсіз" : overview ? "Сервер жұмыс істеп тұр" : "Жүктелуде…")}</span></div>
