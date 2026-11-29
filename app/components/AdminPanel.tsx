@@ -11,8 +11,27 @@ import AdminAnalytics, { type AdminActivity, type AdminRoleCount, type Analytics
 import AdminSettings from "./AdminSettings";
 
 type AdminOverview = { capturedAt: string; uptimeSeconds: number; days: number; daily: AnalyticsPoint[]; roles: AdminRoleCount[]; verification: { verified: number; unverified: number }; approvalMetrics: { pending: number; completed: number; averageHours: number }; memory: { rssBytes: number; heapUsedBytes: number; heapTotalBytes: number; systemUsedBytes: number; systemTotalBytes: number }; cpu: { cores: number; loadAverage: number[] }; counts: { users: number; verifiedUsers: number; documents: number; templates: number; analyses: number; liveSessions: number }; activity: AdminActivity[] };
+type AdminDashboardData = {
+  counts: { total: number; admin: number; employee: number; verified: number; unverified: number; suspended: number };
+  recentAudit: { id: string; actor: string; type: string; title: string; at: string; details: string }[];
+  recentUsers: { id: string; name: string; role: string; emailVerified: boolean; createdAt: string }[];
+};
 const formatBytes = (bytes: number) => bytes < 1024 ** 3 ? `${(bytes / 1024 ** 2).toFixed(0)} MB` : `${(bytes / 1024 ** 3).toFixed(1)} GB`;
 const formatUptime = (seconds: number) => `${Math.floor(seconds / 86400)}d ${Math.floor(seconds % 86400 / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
+const formatRelativeTime = (value: string, locale: string) => {
+  const normalized = value.includes("T") ? value : `${value.replace(" ", "T")}:00Z`;
+  const timestamp = Date.parse(normalized);
+  if (!Number.isFinite(timestamp)) return value;
+  const deltaSeconds = (timestamp - Date.now()) / 1000;
+  const absoluteSeconds = Math.abs(deltaSeconds);
+  const relative = new Intl.RelativeTimeFormat(locale === "kk" ? "kk-KZ" : locale === "ru" ? "ru-RU" : "en-US", { numeric: "auto" });
+  if (absoluteSeconds < 60) return relative.format(Math.round(deltaSeconds), "second");
+  if (absoluteSeconds < 3600) return relative.format(Math.round(deltaSeconds / 60), "minute");
+  if (absoluteSeconds < 86400) return relative.format(Math.round(deltaSeconds / 3600), "hour");
+  if (absoluteSeconds < 2592000) return relative.format(Math.round(deltaSeconds / 86400), "day");
+  if (absoluteSeconds < 31536000) return relative.format(Math.round(deltaSeconds / 2592000), "month");
+  return relative.format(Math.round(deltaSeconds / 31536000), "year");
+};
 
 const moduleMeta: Record<AccessModule, { label: string; description: string }> = {
   dashboard: { label: "Басты бет", description: "Жеке жұмыс кеңістігі мен көрсеткіштер" },
@@ -36,6 +55,10 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [userRows, setUserRows] = useState<WorkspaceProps["users"]>([]);
   const [userTotal, setUserTotal] = useState(0);
   const [userCounts, setUserCounts] = useState({ total: 0, verified: 0, admin: 0, employee: 0 });
+  const [dashboardData, setDashboardData] = useState<AdminDashboardData | null>(null);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
+  const [dashboardError, setDashboardError] = useState("");
+  const [dashboardRevision, setDashboardRevision] = useState(0);
   const [userLoading, setUserLoading] = useState(false);
   const [userRevision, setUserRevision] = useState(0);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -51,8 +74,16 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [recordsError, setRecordsError] = useState("");
   useEffect(() => {
     if (props.sessionUser?.role !== "admin") return;
-    fetch("/api/users", { cache: "no-store" }).then(response => response.json()).then(data => setUserCounts(data.counts || { total: 0, verified: 0, admin: 0, employee: 0 })).catch(() => {});
-  }, [props.sessionUser?.role]);
+    let alive = true;
+    fetch("/api/admin/dashboard", { cache: "no-store" }).then(async response => {
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || tr("Деректерді алу мүмкін болмады"));
+      if (alive) { setDashboardData(data); setUserCounts(data.counts); setDashboardError(""); }
+    }).catch(error => {
+      if (alive) setDashboardError(error instanceof Error ? tr(error.message) : tr("Деректерді алу мүмкін болмады"));
+    }).finally(() => { if (alive) setDashboardLoading(false); });
+    return () => { alive = false; };
+  }, [props.sessionUser?.role, dashboardRevision, tr]);
   useEffect(() => {
     if (adminSection !== "users" || props.sessionUser?.role !== "admin") return;
     let alive = true;
@@ -98,6 +129,11 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const admins = userCounts.admin;
   const employees = userCounts.employee;
   const filtered = userRows;
+  function reloadDashboard() {
+    setDashboardError("");
+    setDashboardLoading(true);
+    setDashboardRevision(value => value + 1);
+  }
 
   if (props.sessionUser?.role !== "admin") return <div className="mx-auto max-w-2xl space-y-6 py-8">
     <header className="text-center"><span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-700"><Icon name="shield" className="size-7"/></span><p className="mt-4 text-xs font-semibold uppercase tracking-[.18em] text-blue-600">{tr("Қауіпсіз аймақ")}</p><h1 className="mt-2 text-3xl font-bold">{tr("Әкімші панелі")}</h1><p className="mx-auto mt-2 max-w-lg text-sm leading-6 text-slate-500">{tr("Жалғастыру үшін әкімші аккаунтының логині мен құпиясөзімен кіріңіз.")}</p></header>
@@ -136,7 +172,39 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     </header>
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-      {[["Барлық пайдаланушы", userCounts.total, "users", "slate"], ["Әкімшілер", admins, "shield", "violet"], ["Қызметкерлер", employees, "company", "blue"], ["Расталған аккаунттар", verifiedCount, "check", "emerald"]].map(([label, value, icon, tone]) => <div key={String(label)} className={`${card} flex items-center gap-4 p-4`}><span className={`flex size-11 items-center justify-center rounded-xl ${tone === "violet" ? "bg-violet-50 text-violet-700" : tone === "blue" ? "bg-blue-50 text-blue-700" : tone === "emerald" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}><Icon name={String(icon) as "users" | "shield" | "company" | "check"}/></span><div><p className="text-xs text-slate-500">{tr(String(label))}</p><p className="mt-1 text-2xl font-bold">{value}</p></div></div>)}
+      {[["Барлық пайдаланушы", userCounts.total, "users", "slate"], ["Әкімшілер", admins, "shield", "violet"], ["Қызметкерлер", employees, "company", "blue"], ["Расталған аккаунттар", verifiedCount, "check", "emerald"]].map(([label, value, icon, tone]) => <button type="button" key={String(label)} onClick={() => setAdminSection("users")} aria-label={`${tr(String(label))}: ${dashboardLoading ? tr("Жүктелуде…") : value}`} className={`${card} group flex w-full items-center gap-4 p-4 text-left hover:border-blue-200 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500`}><span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${tone === "violet" ? "bg-violet-50 text-violet-700" : tone === "blue" ? "bg-blue-50 text-blue-700" : tone === "emerald" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}><Icon name={String(icon) as "users" | "shield" | "company" | "check"}/></span><span className="min-w-0 flex-1"><span className="block text-xs text-slate-500">{tr(String(label))}</span>{dashboardLoading ? <span className="skeleton mt-2 block h-7 w-12 rounded bg-slate-100" aria-hidden="true"/> : <span className="mt-1 block text-2xl font-bold">{value}</span>}</span><Icon name="arrow" className="size-4 shrink-0 rotate-45 text-slate-300 transition group-hover:text-blue-600"/></button>)}
+    </div>
+
+    {dashboardError && <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"><span>{dashboardError}</span><button type="button" onClick={reloadDashboard} className="rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-xs font-semibold">{tr("Қайта жүктеу")}</button></div>}
+
+    <div className="grid gap-4 md:grid-cols-2">
+      <section className={`${card} space-y-4`} aria-labelledby="admin-attention-title">
+        <div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-amber-50 text-amber-700"><Icon name="shield" className="size-5"/></span><div><h2 id="admin-attention-title" className="font-semibold">{tr("Назар аударуды қажет етеді")}</h2><p className="mt-0.5 text-xs text-slate-500">{tr("Тексеруді немесе әрекетті қажет ететін аккаунттар")}</p></div></div>
+        {dashboardLoading ? <div className="space-y-3" aria-label={tr("Жүктелуде…")}><div className="skeleton h-12 rounded-xl bg-slate-100"/><div className="skeleton h-12 rounded-xl bg-slate-100"/></div> : dashboardError ? <div role="alert" className="rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-sm text-rose-700">{dashboardError}<button type="button" onClick={reloadDashboard} className="ml-2 font-semibold underline">{tr("Қайта жүктеу")}</button></div> : <div className="space-y-2">
+          {dashboardData?.counts.unverified ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3"><div><p className="text-sm font-semibold">{tr("Расталмаған аккаунттар")}</p><p className="mt-1 text-xs text-slate-500">{tr("Email мекенжайын растауды күтуде")}</p></div><div className="flex items-center gap-3"><span className="rounded-full bg-amber-100 px-2.5 py-1 text-sm font-bold text-amber-800">{dashboardData.counts.unverified}</span><button type="button" onClick={() => setAdminSection("users")} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-blue-700 shadow-sm hover:bg-blue-50">{tr("Көру")}</button></div></div> : null}
+          {dashboardData?.counts.suspended ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50/70 p-3"><div><p className="text-sm font-semibold">{tr("Тоқтатылған аккаунттар")}</p><p className="mt-1 text-xs text-slate-500">{tr("Әкімші шектеген пайдаланушылар")}</p></div><div className="flex items-center gap-3"><span className="rounded-full bg-rose-100 px-2.5 py-1 text-sm font-bold text-rose-800">{dashboardData.counts.suspended}</span><button type="button" onClick={() => setAdminSection("users")} className="rounded-lg bg-white px-3 py-2 text-xs font-semibold text-blue-700 shadow-sm hover:bg-blue-50">{tr("Көру")}</button></div></div> : null}
+          {!dashboardData?.counts.unverified && !dashboardData?.counts.suspended && <p className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm font-medium text-emerald-800"><Icon name="check" className="size-5 shrink-0"/>{tr("Бәрі дұрыс")}</p>}
+        </div>}
+      </section>
+
+      <section className={`${card} space-y-4`} aria-labelledby="admin-actions-title">
+        <div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700"><Icon name="plus" className="size-5"/></span><div><h2 id="admin-actions-title" className="font-semibold">{tr("Жылдам әрекеттер")}</h2><p className="mt-0.5 text-xs text-slate-500">{tr("Жиі қолданылатын құралдарға өтіңіз")}</p></div></div>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <button type="button" onClick={() => props.setTab("documents")} className={`${button} min-h-12 justify-start gap-3 border border-slate-200 bg-white text-slate-700 hover:border-blue-200 hover:bg-blue-50`}><Icon name="upload" className="size-4 text-blue-600"/>{tr("Құжат жүктеу")}</button>
+        </div>
+      </section>
+    </div>
+
+    <div className="grid gap-4 md:grid-cols-2">
+      <section className={`${card} space-y-4`} aria-labelledby="admin-recent-audit-title">
+        <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-violet-50 text-violet-700"><Icon name="history" className="size-5"/></span><div><h2 id="admin-recent-audit-title" className="font-semibold">{tr("Соңғы әрекеттер")}</h2><p className="mt-0.5 text-xs text-slate-500">{tr("Жүйедегі соңғы 5 жазба")}</p></div></div><button type="button" onClick={() => setAdminSection("audit")} className="shrink-0 text-xs font-semibold text-blue-600 hover:underline">{tr("Барлығын көру")}</button></div>
+        {dashboardLoading ? <div className="space-y-3" aria-label={tr("Жүктелуде…")}>{Array.from({ length: 3 }, (_, index) => <div key={index} className="skeleton h-14 rounded-xl bg-slate-100"/>)}</div> : dashboardError ? <div role="alert" className="rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-sm text-rose-700">{dashboardError}<button type="button" onClick={reloadDashboard} className="ml-2 font-semibold underline">{tr("Қайта жүктеу")}</button></div> : dashboardData?.recentAudit.length ? <ul className="divide-y divide-slate-100">{dashboardData.recentAudit.map(entry => <li key={entry.id} className="flex items-start justify-between gap-3 py-3"><div className="min-w-0"><p className="truncate text-sm font-medium">{entry.actor}<span className="font-normal text-slate-400"> · {tr(entry.type)}</span></p><p className="mt-1 truncate text-xs text-slate-500" title={`${entry.title}${entry.details ? ` · ${entry.details}` : ""}`}>{entry.title}{entry.details ? ` · ${entry.details}` : ""}</p></div><time className="shrink-0 pt-0.5 text-xs text-slate-400" dateTime={entry.at}>{formatRelativeTime(entry.at, locale)}</time></li>)}</ul> : <p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">{tr("Әрекеттер әзірше жоқ")}</p>}
+      </section>
+
+      <section className={`${card} space-y-4`} aria-labelledby="admin-recent-users-title">
+        <div className="flex items-center justify-between gap-3"><div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700"><Icon name="users" className="size-5"/></span><div><h2 id="admin-recent-users-title" className="font-semibold">{tr("Жуырда тіркелген пайдаланушылар")}</h2><p className="mt-0.5 text-xs text-slate-500">{tr("Соңғы 5 тіркелу")}</p></div></div><button type="button" onClick={() => setAdminSection("users")} className="shrink-0 text-xs font-semibold text-blue-600 hover:underline">{tr("Барлығын көру")}</button></div>
+        {dashboardLoading ? <div className="space-y-3" aria-label={tr("Жүктелуде…")}>{Array.from({ length: 3 }, (_, index) => <div key={index} className="skeleton h-10 rounded-xl bg-slate-100"/>)}</div> : dashboardError ? <div role="alert" className="rounded-xl border border-rose-100 bg-rose-50/70 p-3 text-sm text-rose-700">{dashboardError}<button type="button" onClick={reloadDashboard} className="ml-2 font-semibold underline">{tr("Қайта жүктеу")}</button></div> : dashboardData?.recentUsers.length ? <div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[520px] text-left text-xs"><thead className="bg-slate-50 text-slate-500"><tr><th className="px-3 py-2.5 font-medium">{tr("Пайдаланушы")}</th><th className="px-3 py-2.5 font-medium">{tr("Рөлі")}</th><th className="px-3 py-2.5 font-medium">{tr("Тіркелген күні")}</th><th className="px-3 py-2.5 font-medium">{tr("Email күйі")}</th></tr></thead><tbody className="divide-y divide-slate-100">{dashboardData.recentUsers.map(person => <tr key={person.id}><td className="max-w-32 truncate px-3 py-3 font-medium" title={person.name}>{person.name}</td><td className="px-3 py-3">{tr(roleKey(person.role))}</td><td className="whitespace-nowrap px-3 py-3 text-slate-500">{new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(person.createdAt))}</td><td className="px-3 py-3"><span className={`whitespace-nowrap rounded-full px-2 py-1 text-[11px] font-medium ${person.emailVerified ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-800"}`}>{tr(person.emailVerified ? "Расталған" : "Расталмаған")}</span></td></tr>)}</tbody></table></div> : <p className="rounded-xl bg-slate-50 px-4 py-8 text-center text-sm text-slate-500">{tr("Тіркелу тарихы әзірше жоқ")}</p>}
+      </section>
     </div>
 
     </>}
