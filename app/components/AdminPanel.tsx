@@ -75,6 +75,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [openingAccount, setOpeningAccount] = useState<string | null>(null);
   const [records, setRecords] = useState<Record<string, Record<string, string | number>[]> >({});
   const [recordsError, setRecordsError] = useState("");
+  useEffect(() => { setUserPage(1); }, [query, roleFilter, statusFilter, accountFilter, sortBy]);
   useEffect(() => {
     if (props.sessionUser?.role !== "admin") return;
     let alive = true;

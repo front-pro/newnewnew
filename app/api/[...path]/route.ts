@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import os from "node:os";
-import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readRecentRegistrationDates, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
+import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
 import type { Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
@@ -29,6 +29,8 @@ const fail = (message: string, status = 400) => json({ error: message }, status)
 const sameHistoryEntry = (row: { type: string; title: string; meta: string; documentId?: string }, body: Record<string, unknown>) => row.type === body.type && row.title === body.title && row.meta === body.meta && (row.documentId || "") === (typeof body.documentId === "string" ? body.documentId : "");
 const accessible = (user: Awaited<ReturnType<typeof currentUser>>, template: Template) => template.access === "public" || user?.role === "employee" || user?.role === "admin";
 const apiError = (e: unknown) => e instanceof SyntaxError ? fail("JSON сұрауының форматы қате", 400) : fail("Сервер қатесі", 500);
+const auditType = (action: string) => action.startsWith("document.") ? "Құжат" : action.startsWith("analysis.") ? "Талдау" : action.startsWith("template.") ? "Үлгі" : action.startsWith("workspace.") || action.startsWith("membership.") ? "Компания" : action.startsWith("approval.") ? "Бекіту" : action.startsWith("admin.") ? "Әкімші аудиті" : action.startsWith("auth.") ? "Аккаунт" : "Жүйе";
+const auditKind = (action: string) => action.startsWith("document.") ? "documents" : action.startsWith("analysis.") ? "analyses" : action.startsWith("template.") ? "templates" : action.startsWith("workspace.") || action.startsWith("membership.") ? "companies" : "other";
 async function handle(request: Request) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent), method = request.method;
@@ -41,14 +43,15 @@ async function handle(request: Request) {
           const person = store.users.find(candidate => candidate.id === registration.userId);
           return person ? [{ id: person.id, name: person.name, role: person.role, emailVerified: !!person.emailVerifiedAt, createdAt: registration.createdAt }] : [];
         }).slice(0, 5);
-        const recentAudit = store.log.slice(-5000).reverse().slice(0, 5).map((entry, index) => ({
-          id: `${entry.owner}-${entry.meta}-${index}`,
-          actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner,
-          type: entry.type,
-          title: entry.title,
-          at: entry.meta.split(" · ")[0] || "",
-          details: entry.meta.split(" · ").slice(1).join(" · "),
-        }));
+        const auditEvents = await readRecentAuditEvents(100);
+        const recentAudit = auditEvents.slice(0, 5).map(event => {
+          const data = event as { id: string; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string };
+          const actor = store.users.find(person => person.id === data.actorId);
+          return { id: data.id, actor: actor?.name || actor?.email || "Жүйе", type: auditType(data.action), title: data.action, at: data.createdAt, details: [data.resourceType, data.resourceId].filter(Boolean).join(" · ") };
+        });
+        const legacy = store.log.slice(-500).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
+        const merged = [...recentAudit, ...legacy].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+        recentAudit.splice(0, recentAudit.length, ...merged.slice(0, 5));
         return json({
           counts: {
             total: store.users.length,
@@ -75,7 +78,16 @@ async function handle(request: Request) {
         return json(store.adminSettings);
       }
       if (path[1] === "documents" && method === "GET") return json(store.documents.filter(document => !document.deletedAt).map(document => ({ id: document.id, title: document.title, owner: store.users.find(person => person.email === document.owner)?.name || document.owner, ownerEmail: document.owner, source: document.source, createdAt: document.createdAt, updatedAt: document.updatedAt, versions: document.versions.length, status: store.approvals.some(flow => flow.documentId === document.id && flow.status === "pending") ? "review" : "stored" })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
-      if (path[1] === "audit" && method === "GET") return json(store.log.slice(-500).reverse().map((entry, index) => ({ id: `${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, email: entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") })));
+      if (path[1] === "audit" && method === "GET") {
+        const events = await readRecentAuditEvents(500);
+        const auditRows = events.map(event => {
+          const data = event as { id: string; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string };
+          const actor = store.users.find(person => person.id === data.actorId);
+          return { id: data.id, actor: actor?.name || actor?.email || "Жүйе", email: actor?.email || "", type: auditType(data.action), title: data.action, at: data.createdAt, details: [data.resourceType, data.resourceId].filter(Boolean).join(" · ") };
+        });
+        const legacyRows = store.log.slice(-500).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, email: entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
+        return json([...auditRows, ...legacyRows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500));
+      }
       return fail("API маршруты табылмады", 404);
     }
     if (path[0] === "admin" && path[1] === "act-as" && path.length === 2) {
@@ -109,14 +121,16 @@ async function handle(request: Request) {
       const days = [7, 14, 30].includes(requestedDays) ? requestedDays : 14;
       const start = new Date(now); start.setUTCHours(0, 0, 0, 0); start.setUTCDate(start.getUTCDate() - days + 1);
       const daily = Array.from({ length: days }, (_, index) => { const date = new Date(start); date.setUTCDate(start.getUTCDate() + index); return { day: date.toISOString().slice(0, 10), documents: 0, analyses: 0, templates: 0, companies: 0, other: 0, total: 0 }; });
-      const activity = store.log.slice(-5000).flatMap(entry => {
-        const at = entry.meta.split(" · ")[0] || "", day = at.slice(0, 10), point = daily.find(item => item.day === day);
+      const auditEvents = await readRecentAuditEvents(5000);
+      const activity = auditEvents.flatMap(value => {
+        const event = value as { actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string };
+        const at = event.createdAt, day = at.slice(0, 10), point = daily.find(item => item.day === day);
         if (!point) return [];
-        const kind = entry.type === "Құжат" ? "documents" : entry.type.includes("талдау") || entry.type === "ЖИ талдауы" ? "analyses" : entry.type === "Үлгі" ? "templates" : entry.type === "Компания" ? "companies" : "other";
+        const kind = auditKind(event.action);
         point[kind]++; point.total++;
-        const actor = store.users.find(candidate => candidate.email === entry.owner);
-        return [{ actor: actor?.name || entry.owner, actorEmail: entry.owner, actorRole: actor?.role || "unknown", kind, action: entry.meta.split(" · ").slice(1).join(" · ") || entry.type, title: entry.title, at }];
-      }).reverse();
+        const actor = store.users.find(candidate => candidate.id === event.actorId);
+        return [{ actor: actor?.name || actor?.email || "Жүйе", actorEmail: actor?.email || "", actorRole: actor?.role || "system", kind, action: event.action, title: [event.resourceType, event.resourceId].filter(Boolean).join(" · ") || event.action, at }];
+      });
       const roles = ["admin", "employee", "user"].map(role => ({ role, count: store.users.filter(person => person.role === role).length }));
       const completedApprovals = store.approvals.filter(flow => (flow.status === "approved" || flow.status === "rejected") && Date.parse(flow.requestedAt) > 0 && flow.steps.some(step => Date.parse(step.decidedAt || "") > 0));
       const approvalMetrics = { pending: store.approvals.filter(flow => flow.status === "pending").length, completed: completedApprovals.length, averageHours: completedApprovals.length ? Math.round(completedApprovals.reduce((sum, flow) => { const finishedAt = Math.max(...flow.steps.map(step => Date.parse(step.decidedAt || "0")).filter(Number.isFinite)); return sum + Math.max(0, finishedAt - Date.parse(flow.requestedAt)) / 3600000; }, 0) / completedApprovals.length * 10) / 10 : 0 };
