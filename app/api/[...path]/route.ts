@@ -45,9 +45,8 @@ async function handle(request: Request) {
         }).slice(0, 5);
         const auditEvents = await readRecentAuditEvents(100);
         const recentAudit = auditEvents.slice(0, 5).map(event => {
-          const data = event as { id: string; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string };
-          const actor = store.users.find(person => person.id === data.actorId);
-          return { id: data.id, actor: actor?.name || actor?.email || "Жүйе", type: auditType(data.action), title: data.action, at: data.createdAt, details: [data.resourceType, data.resourceId].filter(Boolean).join(" · ") };
+          const actor = store.users.find(person => person.id === event.actorId);
+          return { id: event.id, actor: actor?.name || actor?.email || "Жүйе", type: auditType(event.action), title: event.action, at: event.createdAt, details: [event.resourceType, event.resourceId].filter(Boolean).join(" · ") };
         });
         const legacy = store.log.slice(-500).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
         const merged = [...recentAudit, ...legacy].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
@@ -81,9 +80,8 @@ async function handle(request: Request) {
       if (path[1] === "audit" && method === "GET") {
         const events = await readRecentAuditEvents(500);
         const auditRows = events.map(event => {
-          const data = event as { id: string; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string };
-          const actor = store.users.find(person => person.id === data.actorId);
-          return { id: data.id, actor: actor?.name || actor?.email || "Жүйе", email: actor?.email || "", type: auditType(data.action), title: data.action, at: data.createdAt, details: [data.resourceType, data.resourceId].filter(Boolean).join(" · ") };
+          const actor = store.users.find(person => person.id === event.actorId);
+          return { id: event.id, actor: actor?.name || actor?.email || "Жүйе", email: actor?.email || "", type: auditType(event.action), title: event.action, at: event.createdAt, details: [event.resourceType, event.resourceId].filter(Boolean).join(" · ") };
         });
         const legacyRows = store.log.slice(-500).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, email: entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
         return json([...auditRows, ...legacyRows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500));
@@ -122,8 +120,7 @@ async function handle(request: Request) {
       const start = new Date(now); start.setUTCHours(0, 0, 0, 0); start.setUTCDate(start.getUTCDate() - days + 1);
       const daily = Array.from({ length: days }, (_, index) => { const date = new Date(start); date.setUTCDate(start.getUTCDate() + index); return { day: date.toISOString().slice(0, 10), documents: 0, analyses: 0, templates: 0, companies: 0, other: 0, total: 0 }; });
       const auditEvents = await readRecentAuditEvents(5000);
-      const activity = auditEvents.flatMap(value => {
-        const event = value as { actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string };
+      const activity = auditEvents.flatMap(event => {
         const at = event.createdAt, day = at.slice(0, 10), point = daily.find(item => item.day === day);
         if (!point) return [];
         const kind = auditKind(event.action);
@@ -368,3 +365,4 @@ export const GET = lockedHandle;
 export const POST = lockedHandle;
 export const PATCH = lockedHandle;
 export const DELETE = lockedHandle;
+
