@@ -17,6 +17,7 @@ export type Template = { id: number; title: string; desc: string; access: "publi
 export type ApprovalStep = { approverId: string; email: string; decision: "pending" | "approved" | "rejected"; decidedAt?: string; reason?: string };
 export type ApprovalFlow = { id: string; documentId: string; workspaceId?: string; requestedBy: string; requestedAt: string; version: number; status: "pending" | "approved" | "rejected" | "stale" | "superseded"; steps: ApprovalStep[] };
 export type AuditEventInput = { workspaceId?: string | null; actorId: string | null; action: string; resourceType: string; resourceId?: string | null; metadata?: Record<string, string | number | boolean | null> };
+export type AuditEventRecord = { id: string; workspaceId: string | null; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string; metadata: Record<string, string | number | boolean | null> };
 type LegacyDocument = { id: string; title: string; text: string; updatedAt: string; version: number };
 export type HistoryLogEntry = { owner: string; type: string; tone: string; title: string; meta: string; documentId?: string };
 export type HistoryTrashEntry = HistoryLogEntry & { trashedAt: string };
@@ -284,12 +285,11 @@ export async function readWorkspaceAudit(workspaceId: string, limit = 100) {
     return { ...event, metadata: JSON.parse(event.metadata) };
   });
 }
-export async function readRecentAuditEvents(limit = 500) {
+export async function readRecentAuditEvents(limit = 500): Promise<AuditEventRecord[]> {
   const db = await getDatabase();
-  return db.prepare("SELECT id, workspace_id AS workspaceId, actor_id AS actorId, action, resource_type AS resourceType, resource_id AS resourceId, created_at AS createdAt, metadata FROM audit_events ORDER BY created_at DESC, id DESC LIMIT ?").all(Math.max(1, Math.min(5000, limit))).map((row: unknown) => {
-    const event = row as { metadata: string; [key: string]: unknown };
-    return { ...event, metadata: JSON.parse(event.metadata) };
-  });
+  type AuditEventRow = Omit<AuditEventRecord, "metadata"> & { metadata: string };
+  const rows = db.prepare("SELECT id, workspace_id AS workspaceId, actor_id AS actorId, action, resource_type AS resourceType, resource_id AS resourceId, created_at AS createdAt, metadata FROM audit_events ORDER BY created_at DESC, id DESC LIMIT ?").all(Math.max(1, Math.min(5000, limit))) as unknown as AuditEventRow[];
+  return rows.map(({ metadata, ...event }) => ({ ...event, metadata: JSON.parse(metadata) as AuditEventRecord["metadata"] }));
 }
 export async function readUserAudit(actorId: string, limit = 30) {
   const db = await getDatabase();
@@ -334,3 +334,4 @@ export function getSessionToken(request: Request) {
 export function cookieHeader(token: string) { return `kt_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 604800 : 0}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`; }
 export async function currentUser(request: Request, store?: Store) { const data = store || await readStore(); const id = sessionUserId(data.sessions[getSessionToken(request)]); return data.users.find(user => user.id === id && !user.suspendedAt) || null; }
 export const stamp = () => new Date().toISOString().slice(0, 16).replace("T", " ");
+
