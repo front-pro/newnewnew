@@ -259,6 +259,10 @@ export async function readUserAudit(actorId: string, limit = 30) {
     return { ...event, metadata: JSON.parse(event.metadata) };
   });
 }
+export async function readRecentRegistrationDates(limit = 50) {
+  const db = await getDatabase();
+  return db.prepare("SELECT resource_id AS userId, MIN(created_at) AS createdAt FROM audit_events WHERE action = 'auth.register' AND resource_type = 'user' AND resource_id IS NOT NULL GROUP BY resource_id ORDER BY createdAt DESC LIMIT ?").all(Math.max(1, Math.min(100, limit))) as { userId: string; createdAt: string }[];
+}
 export const tokenHash = (token: string) => createHash("sha256").update(token).digest("hex");
 export async function deliverAuthEmail(to: string, subject: string, text: string) {
   const endpoint = process.env.KT_EMAIL_DELIVERY_URL;

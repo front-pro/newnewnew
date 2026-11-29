@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import os from "node:os";
-import { consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
+import { consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readRecentRegistrationDates, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
 import type { Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
@@ -32,9 +32,36 @@ const apiError = (e: unknown) => e instanceof SyntaxError ? fail("JSON сұра�
 async function handle(request: Request) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent), method = request.method;
-    if (path[0] === "admin" && ["settings", "documents", "audit"].includes(path[1] || "")) {
+    if (path[0] === "admin" && ["settings", "documents", "audit", "dashboard"].includes(path[1] || "")) {
       const store = await readStore(), admin = await currentUser(request, store);
       if (admin?.role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", admin ? 403 : 401);
+      if (path[1] === "dashboard" && method === "GET") {
+        const registrationDates = await readRecentRegistrationDates(100);
+        const recentUsers = registrationDates.flatMap(registration => {
+          const person = store.users.find(candidate => candidate.id === registration.userId);
+          return person ? [{ id: person.id, name: person.name, role: person.role, emailVerified: !!person.emailVerifiedAt, createdAt: registration.createdAt }] : [];
+        }).slice(0, 5);
+        const recentAudit = store.log.slice(-5000).reverse().slice(0, 5).map((entry, index) => ({
+          id: `${entry.owner}-${entry.meta}-${index}`,
+          actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner,
+          type: entry.type,
+          title: entry.title,
+          at: entry.meta.split(" · ")[0] || "",
+          details: entry.meta.split(" · ").slice(1).join(" · "),
+        }));
+        return json({
+          counts: {
+            total: store.users.length,
+            admin: store.users.filter(person => person.role === "admin").length,
+            employee: store.users.filter(person => person.role === "employee").length,
+            verified: store.users.filter(person => !!person.emailVerifiedAt).length,
+            unverified: store.users.filter(person => !person.emailVerifiedAt).length,
+            suspended: store.users.filter(person => !!person.suspendedAt).length,
+          },
+          recentAudit,
+          recentUsers,
+        });
+      }
       if (path[1] === "settings" && method === "GET") return json(store.adminSettings || {});
       if (path[1] === "settings" && method === "PATCH") {
         const body = await request.json();
