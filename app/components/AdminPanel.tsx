@@ -123,9 +123,13 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   }
 
   return <div className="space-y-6">
-    <header className="flex flex-wrap items-end justify-between gap-4 border-b border-slate-200 pb-5">
-      <div><p className="text-xs font-semibold uppercase tracking-[.18em] text-blue-600">{tr("Жүйені басқару")}</p><h1 className="mt-1 text-3xl font-bold tracking-tight">{tr("Әкімші панелі")}</h1><p className="mt-2 text-sm text-slate-500">{tr("Пайдаланушыларды, рөлдерді және бөлімдерге қолжетімділікті басқарыңыз.")}</p></div>
-      <span className="inline-flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700"><span className="size-2 rounded-full bg-emerald-500"/>{tr("Қауіпсіз басқару")}</span>
+    <header className="page-enter relative isolate overflow-hidden rounded-[2rem] bg-slate-950 p-6 text-white shadow-2xl shadow-blue-950/15 md:p-9">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-8 -top-20 -z-10 size-72 rounded-full bg-blue-500/25 blur-3xl animate-pulse"/>
+      <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 right-1/3 -z-10 size-64 rounded-full bg-violet-500/20 blur-3xl animate-pulse [animation-delay:700ms]"/>
+      <div className="relative flex flex-wrap items-end justify-between gap-6">
+        <div className="max-w-2xl"><div className="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3 py-1.5 text-[10px] font-bold uppercase tracking-[.2em] text-blue-100"><span className="relative flex size-2"><span className="absolute inline-flex size-full animate-ping rounded-full bg-emerald-300 opacity-60"/><span className="relative inline-flex size-2 rounded-full bg-emerald-400"/></span>{tr("Басқару орталығы")}</div><h1 className="text-3xl font-bold tracking-tight sm:text-4xl">{tr("Қош келдіңіз, {name}", { name: props.sessionUser?.name || tr("Әкімші") })}</h1><p className="mt-3 max-w-xl text-sm leading-6 text-slate-300">{tr("Платформаны, пайдаланушыларды және құжаттарды бір жерден басқарыңыз.")}</p></div>
+        <div className="grid min-w-52 grid-cols-2 gap-2 rounded-2xl border border-white/10 bg-white/[.06] p-3 backdrop-blur-sm"><div className="rounded-xl bg-white/[.06] p-3"><p className="text-[10px] uppercase tracking-widest text-slate-400">{tr("Пайдаланушылар")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{overview?.counts.users ?? props.users.length}</p></div><div className="rounded-xl bg-white/[.06] p-3"><p className="text-[10px] uppercase tracking-widest text-slate-400">{tr("Құжаттар")}</p><p className="mt-1 text-xl font-semibold tabular-nums">{overview?.counts.documents ?? "—"}</p></div></div>
+      </div>
     </header>
 
     <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -182,6 +182,7 @@ function Workspace() {
         fetch("/api/auth/me").then(r => r.json()).then(async (d) => {
             if (d.user) {
                 setSessionUser(d.user);
+                if (d.user.role === "admin") setTab("users");
                 await refreshAccountData(d.user);
                 await restoreAccountDocument();
             }
@@ -205,8 +206,8 @@ function Workspace() {
     const allNav: [
         Tab,
         string
-    ][] = activeWorkspaceId ? [["company", tr("Компаниялық жұмыс орны")], ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string]] : []), ["users", tr("Әкімші панелі")], ...(sessionUser && workspaces.length === 0 ? [["company", tr("Компаниялық жұмыс орны")] as [Tab, string]] : [])];
-    const nav = allNav.filter(([id]) => id === "users" || id === "template-editor" || canAccessModule(sessionUser, id));
+    ][] = activeWorkspaceId ? [["company", tr("Компаниялық жұмыс орны")], ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string]] : []), ...(sessionUser && workspaces.length === 0 ? [["company", tr("Компаниялық жұмыс орны")] as [Tab, string]] : [])];
+    const nav: [Tab, string][] = sessionUser?.role === "admin" ? [["users", tr("Басқару тақтасы")]] : allNav.filter(([id]) => id !== "users" && (id === "template-editor" || canAccessModule(sessionUser, id)));
     const handleFile = (setter: (s: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file)
@@ -337,6 +338,7 @@ function Workspace() {
                 return;
             }
             setSessionUser(data.user);
+            setTab(data.user.role === "admin" ? "users" : "dashboard");
             setAuthMode(null);
             setAuthName("");
             setAuthEmail("");
