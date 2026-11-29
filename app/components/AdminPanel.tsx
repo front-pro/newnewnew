@@ -8,6 +8,7 @@ import { accessModules, type AccessModule } from "../lib/access-control";
 import { button, card } from "./styles";
 import type { WorkspaceProps } from "./workspace-context";
 import AdminAnalytics, { type AdminActivity, type AdminRoleCount, type AnalyticsPoint } from "./AdminAnalytics";
+import AdminAuditSummary from "./AdminAuditSummary";
 import AdminSettings from "./AdminSettings";
 
 type AdminOverview = { capturedAt: string; uptimeSeconds: number; days: number; daily: AnalyticsPoint[]; roles: AdminRoleCount[]; verification: { verified: number; unverified: number }; approvalMetrics: { pending: number; completed: number; averageHours: number }; memory: { rssBytes: number; heapUsedBytes: number; heapTotalBytes: number; systemUsedBytes: number; systemTotalBytes: number }; cpu: { cores: number; loadAverage: number[] }; counts: { users: number; verifiedUsers: number; documents: number; templates: number; analyses: number; liveSessions: number }; activity: AdminActivity[] };
@@ -75,6 +76,9 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [openingAccount, setOpeningAccount] = useState<string | null>(null);
   const [records, setRecords] = useState<Record<string, Record<string, string | number>[]> >({});
   const [recordsError, setRecordsError] = useState("");
+  const [auditQuery, setAuditQuery] = useState("");
+  const [auditTypeFilter, setAuditTypeFilter] = useState("all");
+  const [auditPeriod, setAuditPeriod] = useState("all");
   useEffect(() => { setUserPage(1); }, [query, roleFilter, statusFilter, accountFilter, sortBy]);
   useEffect(() => {
     if (props.sessionUser?.role !== "admin") return;
@@ -133,6 +137,16 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const admins = userCounts.admin;
   const employees = userCounts.employee;
   const filtered = userRows;
+  const auditRows = records.audit || [];
+  const auditTypes = [...new Set(auditRows.map(entry => String(entry.type || "")).filter(Boolean))];
+  const auditCutoff = auditPeriod === "day" ? 86400000 : auditPeriod === "week" ? 7 * 86400000 : auditPeriod === "month" ? 30 * 86400000 : 0;
+  const auditSearch = auditQuery.trim().toLocaleLowerCase();
+  const visibleAuditRows = auditRows.filter(entry => {
+    const at = Date.parse(String(entry.at || ""));
+    const text = [entry.actor, entry.email, entry.type, entry.title, entry.details].join(" ").toLocaleLowerCase();
+    const age = Date.now() - at;
+    return (!auditSearch || text.includes(auditSearch)) && (auditTypeFilter === "all" || entry.type === auditTypeFilter) && (!auditCutoff || (Number.isFinite(at) && age >= 0 && age <= auditCutoff));
+  });
   function reloadDashboard() {
     setDashboardError("");
     setDashboardLoading(true);
@@ -255,7 +269,18 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
 
     {adminSection === "workflows" && <section className={`${card} space-y-5`}><div><h2 className="text-lg font-semibold">{tr("Үлгілер және құжат бекіту")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Құжат үлгілері мен қолданыстағы бекіту жұмыс кеңістігін басқарыңыз.")}</p></div><div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs text-slate-500">{tr("Үлгілер")}</p><b className="mt-1 block text-2xl">{props.templates.length}</b></div><div className="rounded-xl border border-slate-200 bg-slate-50 p-4"><p className="text-xs text-slate-500">{tr("Бекіту құқығы бар пайдаланушы")}</p><b className="mt-1 block text-2xl">{props.users.filter(user => user.role === "admin" || (user.permissions || accessModules).includes("approvals")).length}</b></div><div className="rounded-xl border border-amber-200 bg-amber-50 p-4"><p className="text-xs text-amber-800">{tr("Күй")}</p><b className="mt-1 block text-sm">{tr("Нақты бекіту кезеңдері құжат бетінде басқарылады")}</b></div></div><div className="flex flex-wrap gap-2"><button onClick={() => props.setTab("templates")} className={`${button} bg-blue-600 text-white`}>{tr("Үлгілер кітапханасын ашу")}</button><button onClick={() => props.setTab("approvals")} className={`${button} border border-slate-200 bg-white`}>{tr("Бекітулерді ашу")}</button></div></section>}
 
-    {adminSection === "audit" && <section className={`${card} space-y-4`}><div><h2 className="text-lg font-semibold">{tr("Әкімші аудиті")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Жүйеде тіркелген соңғы әрекеттер. IP мекенжай бұл жүйеде журналға жазылмайды.")}</p></div>{recordsError && <p role="alert" className="text-sm text-rose-600">{tr(recordsError)}</p>}<ul className="divide-y divide-slate-100">{records.audit?.map(entry => <li key={String(entry.id)} className="flex flex-wrap items-start justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{String(entry.actor)} <span className="font-normal text-slate-500">· {tr(String(entry.type))}</span></p><p className="mt-1 text-sm">{tr(String(entry.title))}</p><p className="mt-1 text-xs text-slate-500">{String(entry.details)}</p></div><time className="text-xs text-slate-400">{String(entry.at)}</time></li>)}</ul>{!records.audit?.length && !recordsError && <p className="py-8 text-center text-sm text-slate-500">{tr("Әзірге тіркелген әрекет жоқ")}</p>}</section>}
+    {adminSection === "audit" && <section className={`${card} space-y-5`}>
+      <div><h2 className="text-lg font-semibold">{tr("Әкімші аудиті")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Жүйеде тіркелген соңғы әрекеттер. IP мекенжай бұл жүйеде журналға жазылмайды.")}</p></div>
+      {recordsError && <p role="alert" className="text-sm text-rose-600">{tr(recordsError)}</p>}
+      <AdminAuditSummary rows={auditRows}/>
+      <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_220px_180px]">
+        <input aria-label={tr("Аудит журналынан іздеу")} placeholder={tr("Әрекетті немесе пайдаланушыны іздеу")} value={auditQuery} onChange={event => setAuditQuery(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400 focus:ring-2 focus:ring-blue-100"/>
+        <select aria-label={tr("Әрекет түрі") } value={auditTypeFilter} onChange={event => setAuditTypeFilter(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="all">{tr("Барлық әрекеттер")}</option>{auditTypes.map(type => <option key={type} value={type}>{tr(type)}</option>)}</select>
+        <select aria-label={tr("Кезең") } value={auditPeriod} onChange={event => setAuditPeriod(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="all">{tr("Барлық кезең")}</option><option value="day">{tr("Соңғы 24 сағат")}</option><option value="week">{tr("Соңғы 7 күн")}</option><option value="month">{tr("Соңғы 30 күн")}</option></select>
+      </div>
+      <div className="flex items-center justify-between text-xs text-slate-500"><span>{tr("Көрсетілген жазба")}: {visibleAuditRows.length} / {auditRows.length}</span>{(auditSearch || auditTypeFilter !== "all" || auditPeriod !== "all") && <button type="button" onClick={() => { setAuditQuery(""); setAuditTypeFilter("all"); setAuditPeriod("all"); }} className="font-semibold text-blue-600 hover:underline">{tr("Сүзгілерді тазалау")}</button>}</div>
+      {visibleAuditRows.length ? <ul className="divide-y divide-slate-100">{visibleAuditRows.map(entry => <li key={String(entry.id)} className="flex flex-wrap items-start justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{String(entry.actor)} <span className="font-normal text-slate-500">· {tr(String(entry.type))}</span></p><p className="mt-1 text-sm">{tr(String(entry.title))}</p><p className="mt-1 text-xs text-slate-500">{String(entry.details)}</p></div><time className="text-xs text-slate-400" dateTime={String(entry.at)}>{formatRelativeTime(String(entry.at), locale)}</time></li>)}</ul> : <p className="py-8 text-center text-sm text-slate-500">{auditRows.length ? tr("Сүзгіге сай әрекет жоқ") : tr("Әзірге тіркелген әрекет жоқ")}</p>}
+    </section>}
 
     {adminSection === "settings" && <AdminSettings setNotice={props.setNotice}/>}
 
@@ -290,3 +315,4 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     {suspensionTarget && <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/40 p-4"><section role="dialog" aria-modal="true" aria-labelledby="suspend-user-title" className={`${card} w-full max-w-md space-y-4`}><div><h2 id="suspend-user-title" className="text-lg font-semibold">{tr("Аккаунтты тоқтатуды растаңыз")}</h2><p className="mt-2 text-sm text-slate-500">{tr("{name} аккаунтын уақытша тоқтатқыңыз келе ме?", { name: suspensionTarget.name })}</p><p className="mt-2 text-xs text-slate-500">{tr("Оның белсенді сессиялары жабылады және жүйеге кіре алмайды.")}</p></div><div className="flex justify-end gap-2"><button type="button" onClick={() => setSuspensionTarget(null)} className={`${button} border border-slate-200 bg-white`}>{tr("Болдырмау")}</button><button type="button" onClick={() => { const target = suspensionTarget; setSuspensionTarget(null); void setAccountSuspended(target.email, true); }} className={`${button} bg-rose-600 text-white`}>{tr("Тоқтату")}</button></div></section></div>}
   </div>;
 }
+
