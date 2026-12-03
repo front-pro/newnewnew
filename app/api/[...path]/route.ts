@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import os from "node:os";
-import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, getSessionToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
+import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, deliverAuthEmail, getSessionToken, newToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, tokenHash, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
 import type { Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
@@ -34,7 +34,19 @@ const auditKind = (action: string) => action.startsWith("document.") ? "document
 async function handle(request: Request) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent), method = request.method;
-    if (path[0] === "admin" && ["settings", "documents", "audit", "dashboard"].includes(path[1] || "")) {
+    if (path[0] === "admin" && path[1] === "password-reset" && method === "POST") {
+      const store = await readStore(), admin = await currentUser(request, store);
+      if (admin?.role !== "admin") return fail("Бұл әрекет тек әкімшіге қолжетімді", admin ? 403 : 401);
+      const body = await request.json(), email = typeof body?.email === "string" ? body.email.toLowerCase() : "";
+      const user = store.users.find(person => person.email === email);
+      if (!user) return fail("Аккаунт табылмады", 404);
+      const token = newToken();
+      await withStoreLock(async () => { const latest = await readStore(); for (const [key, value] of Object.entries(latest.passwordResetTokens)) if (value.userId === user.id) delete latest.passwordResetTokens[key]; latest.passwordResetTokens[tokenHash(token)] = { userId: user.id, expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() }; latest.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: "Құпиясөзді қалпына келтіру сілтемесі жіберілді", meta: `${stamp()} · ${email}` }); await writeStore(latest); });
+      const delivered = await deliverAuthEmail(email, "Құпиясөзді қалпына келтіру", `Әкімші аккаунтыңызға құпиясөзді жаңартуды сұрады. Қалпына келтіру коды: ${token}\nКод 1 сағат жарамды.`);
+      if (!delivered) return fail("Қалпына келтіру хатын жіберу мүмкін болмады. Email жеткізу баптауын тексеріңіз.", 503);
+      return json({ ok: true });
+    }
+    if (path[0] === "admin" && ["settings", "documents", "audit", "dashboard", "approvals"].includes(path[1] || "")) {
       const store = await readStore(), admin = await currentUser(request, store);
       if (admin?.role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", admin ? 403 : 401);
       if (path[1] === "dashboard" && method === "GET") {
@@ -64,6 +76,7 @@ async function handle(request: Request) {
           recentUsers,
         });
       }
+      if (path[1] === "approvals" && method === "GET") return json(store.approvals.map(flow => { const document = store.documents.find(item => item.id === flow.documentId); const requester = store.users.find(item => item.id === flow.requestedBy); return { id: flow.id, documentId: flow.documentId, title: document?.title || "Құжат табылмады", owner: requester?.name || requester?.email || "—", requestedAt: flow.requestedAt, version: flow.version, status: flow.status, steps: flow.steps.map(step => ({ email: step.email, decision: step.decision, decidedAt: step.decidedAt || "" })) }; }).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt)));
       if (path[1] === "settings" && method === "GET") return json(store.adminSettings || {});
       if (path[1] === "settings" && method === "PATCH") {
         const body = await request.json();

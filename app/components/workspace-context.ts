@@ -39,6 +39,7 @@ export type WorkspaceProps = {
   analysisBusy: boolean;
   analysisSources: { a: string; b: string };
   templates: Template[];
+  refreshTemplates: () => Promise<void>;
   editorText: string; setEditorText: Dispatch<SetStateAction<string>>;
   editorTitle: string; setEditorTitle: Dispatch<SetStateAction<string>>;
   editorKey: number;
