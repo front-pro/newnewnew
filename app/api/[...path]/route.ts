@@ -192,6 +192,21 @@ async function handle(request: Request) {
       if (user) { store.analyses[String(id)] = { owner: user.email, result }; store.log.push({ owner: user.email, type: "ЖИ талдауы", tone: "blue", title: `Салыстыру #${id}`, meta: `${stamp()} · ${(result as ReturnType<typeof compare>).metrics.total} өзгеріс анықталды` }); await writeStore(store); }
       return json(result);
     }
+    if (path[0] === "analysis" && path[1] === "history" && method === "GET") {
+      if (!user) return fail("Жүйеге кіріңіз", 401);
+      if (!canAccessModule(user, "compare")) return fail("Салыстыру бөліміне қол жеткізуге рұқсат жоқ", 403);
+      const percent = (value: number, total: number) => total ? Math.round(value / total * 1000) / 10 : 0;
+      const entries = Object.entries(store.analyses)
+        .filter(([, record]) => record.owner === user.email)
+        .map(([id, record]) => {
+          const result = record.result as ReturnType<typeof compare> & { metrics: { total: number; conflicts: number; lost: number; news: number; changed: number } };
+          const log = store.log.find(item => item.owner === user.email && item.title === `Салыстыру #${id}`);
+          const runAt = log?.meta.split(" · ")[0]?.trim() || "";
+          const total = result.metrics.total;
+          return { id: Number(id), runAt, actor: user.name || user.email, actorEmail: user.email, summary: result.summary, metrics: result.metrics, percentages: { conflicts: percent(result.metrics.conflicts, total), lost: percent(result.metrics.lost, total), newItems: percent(result.metrics.news, total), changed: percent(result.metrics.changed, total) } };
+        }).sort((a, b) => Date.parse(b.runAt) - Date.parse(a.runAt));
+      return json(entries);
+    }
     if (path[0] === "analysis" && path[1] && path.length === 2 && method === "GET") {
       if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "compare")) return fail("Салыстыру бөліміне қол жеткізуге рұқсат жоқ", 403);
