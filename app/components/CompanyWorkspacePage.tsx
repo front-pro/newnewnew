@@ -21,13 +21,13 @@ const ACTIVITY_WIDTH = 56;
 export default function CompanyWorkspacePage({ props }: { props: WorkspaceProps }) {
   const { tr } = useLanguage();
   const company = props.workspaces.find(item => item.id === props.activeWorkspaceId);
-  const [module, setModule] = useState<Module>(() => company?.role === "admin" ? "overview" : "documents");
+  const [module, setModule] = useState<Module>(() => "overview");
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelWidth, setPanelWidth] = useState(248);
   const [panelSide, setPanelSide] = useState<PanelSide>("left");
   const resizing = useRef(false);
   const modules: [Module, string, IconName][] = [
-    ...(company?.role === "admin" ? [["overview", "Әкімші шолуы", "settings"] as [Module, string, IconName]] : []),
+    ["overview", "Компания шолуы", "home"],
     ["documents", "Құжаттар тізілімі", "file"],
     ["analysis", "Құжаттарды салыстыру", "compare"],
     ["templates", "Құжат үлгілері", "template"],
@@ -58,7 +58,7 @@ export default function CompanyWorkspacePage({ props }: { props: WorkspaceProps 
   }
 
   const content = () => {
-    if (module === "overview" && company?.role === "admin") return <CompanyOverview workspaceId={company.id} companyName={company.name} props={props} onNavigate={next => { setModule(next); setPanelOpen(true); }} />;
+    if (module === "overview" && company) return <CompanyOverview workspaceId={company.id} companyName={company.name} props={props} onNavigate={next => { setModule(next); setPanelOpen(true); }} />;
     if (module === "documents") return <DocumentsPage key={`company-${company?.id}`} props={props} workspaceScope={company?.id || null} />;
     if (module === "team" && company) return <CompaniesPage fixedWorkspaceId={company.id} setNotice={props.setNotice} />;
     if (module === "audit" && company?.role === "admin") return <CompanyAuditPage workspaceId={company.id} />;

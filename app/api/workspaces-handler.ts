@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { appendAuditEvent, currentUser, readStore, readWorkspaceAudit, stamp, writeStore } from "./auth/_lib";
+import { appendAuditEvent, currentUser, readStore, readWorkspaceAudit, stamp, withStoreLock, withStoreReadLock, writeStore } from "./auth/_lib";
 import type { Store, WorkspaceRole } from "./auth/_lib";
 
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -9,6 +9,10 @@ const digest = (token: string) => createHash("sha256").update(token).digest("hex
 const isAdmin = (store: Store, workspaceId: string, userId: string) => store.memberships.some(item => item.workspaceId === workspaceId && item.userId === userId && item.role === "admin");
 
 export async function handleWorkspaceRequest(request: Request, path: string[]) {
+  return request.method === "GET" ? withStoreReadLock(() => handleWorkspaceRequestUnlocked(request, path)) : withStoreLock(() => handleWorkspaceRequestUnlocked(request, path));
+}
+
+async function handleWorkspaceRequestUnlocked(request: Request, path: string[]) {
   const store = await readStore();
   const user = await currentUser(request, store);
   if (!user) return fail("Жүйеге кіріңіз", 401);
