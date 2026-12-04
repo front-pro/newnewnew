@@ -25,7 +25,7 @@ async function api(route, { method = "GET", body, session = cookie, headers: ext
 
 before(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "kt-documents-test-"));
-  const user = (id, email, password) => { const salt = randomBytes(16).toString("hex"); return { id, name: email, email, salt, hash: scryptSync(password, salt, 64).toString("hex"), role: "user" }; };
+  const user = (id, email, password) => { const salt = randomBytes(16).toString("hex"); return { id, name: email, email, salt, hash: scryptSync(password, salt, 64).toString("hex"), role: email === "employee@kt.kz" ? "employee" : "user" }; };
   await writeFile(path.join(directory, "agent.json"), JSON.stringify({ users: [user("legacy-user", "user@kt.kz", "User12345"), user("legacy-employee", "employee@kt.kz", "Employee123")], docs: { "user@kt.kz": "Бұрын сақталған құжат" }, versions: { "user@kt.kz": 4 }, documents: { "employee@kt.kz": [{ id: "old-file", title: "Бұрынғы тізім.txt", text: "Қолданыстағы құжат", updatedAt: "2026-11-06 10:00", version: 3 }] } }));
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
@@ -351,6 +351,23 @@ test("OCR enforces authentication and its ten scanned page limit", async () => {
   assert.equal((await parsePdf(pdf, "")).response.status, 401);
   const result = await parsePdf(pdf);
   assert.equal(result.response.status, 413); assert.match(result.data.error, /10/);
+});
+
+test("template owners can update and delete their templates, while system templates stay protected", async () => {
+  const created = await api("templates", { method: "POST", session: otherCookie, body: { title: "Employee checklist", desc: "Review steps", body: "1. Check\n2. Sign", access: "public" } });
+  assert.equal(created.response.status, 201);
+  const id = created.data.id;
+  const updated = await api(`templates/${id}`, { method: "PATCH", session: otherCookie, body: { title: "Updated checklist", desc: "Updated review steps", body: "1. Check\n2. Sign\n3. Archive", access: "employee" } });
+  assert.equal(updated.response.status, 200);
+  assert.equal(updated.data.title, "Updated checklist");
+  assert.equal(updated.data.access, "employee");
+  assert.equal((await api("templates", { session: otherCookie })).data.some(item => item.id === id && item.title === "Updated checklist"), true);
+  assert.equal((await api(`templates/${id}`, { method: "PATCH", body: { title: "Forbidden edit", desc: "", body: "x" } })).response.status, 403);
+  assert.equal((await api(`templates/${id}`, { method: "DELETE", session: otherCookie })).response.status, 200);
+  assert.equal((await api(`templates/${id}`, { session: otherCookie })).response.status, 404);
+  const system = (await api("templates", { session: otherCookie })).data.find(item => item.owner === "system");
+  assert.ok(system);
+  assert.equal((await api(`templates/${system.id}`, { method: "DELETE", session: otherCookie })).response.status, 403);
 });
 
 test("profile avatar and organization persist without allowing role escalation", async () => {

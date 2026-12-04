@@ -2645,7 +2645,6 @@ export const messages: Record<string, readonly [string, string]> = {
   "Жылдам бастау": ["Быстрый старт", "Quick start"],
   "Үш қадамда бастаңыз": ["Начните за три шага", "Get started in three steps"],
   "Нұсқаулықты жабу": ["Закрыть руководство", "Dismiss guide"],
-  "Жабу": ["Закрыть", "Close"],
   "Құжатты бастаңыз": ["Создайте документ", "Start a document"],
   "Жаңа құжат жасаңыз немесе дайын үлгіні таңдаңыз.": ["Создайте документ или выберите готовый шаблон.", "Create a document or choose a ready-made template."],
   "Файлды жүктеңіз": ["Загрузите файл", "Upload a file"],

@@ -247,6 +247,7 @@ async function handle(request: Request) {
       if (!user || !["employee", "admin"].includes(role)) return fail("Үлгіні өзгертуге рұқсат жоқ", user ? 403 : 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(item => item.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
+      if (template.owner === "system") return fail("Жүйелік үлгіні тікелей өзгертуге болмайды. Көшірмесін жасаңыз.", 403);
       if (role !== "admin" && template.owner !== user.email) return fail("Тек өз үлгіңізді өзгерте аласыз", 403);
       const body = await request.json(); if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Сұрау объект болуы керек");
       const title = String(body.title || "").trim(), desc = String(body.desc || "").trim(), text = String(body.body || ""), designBody = body.design && typeof body.design === "object" ? body.design as Record<string, unknown> : {};
@@ -260,8 +261,11 @@ async function handle(request: Request) {
       if (!user || !["employee", "admin"].includes(role)) return fail("Үлгіні жоюға рұқсат жоқ", user ? 403 : 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(t => t.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
+      if (template.owner === "system") return fail("Жүйелік үлгіні өшіруге болмайды", 403);
       if (role !== "admin" && template.owner !== user.email) return fail("Тек өз үлгіңізді жоя аласыз", 403);
-      store.templates = store.templates.filter(t => t.id !== template.id); await writeStore(store); return json({ ok: true });
+      store.templates = store.templates.filter(t => t.id !== template.id);
+      store.log.push({ owner: user.email, type: "Үлгі", tone: "rose", title: template.title, meta: `${stamp()} · үлгі өшірілді` });
+      await writeStore(store); return json({ ok: true });
     }
     if (path[0] === "history" && path[1] === "trash" && method === "GET") { if (!user) return fail("Жүйеге кіріңіз", 401); if (!canAccessModule(user, "history")) return fail("Тарих бөліміне қол жеткізуге рұқсат жоқ", 403); return json(store.historyTrash.filter(row => row.owner === user.email).reverse()); }
     if (path[0] === "history" && path[1] === "trash" && (method === "POST" || method === "DELETE")) {
