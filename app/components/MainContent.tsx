@@ -28,14 +28,14 @@ export default function MainContent({ props }: { props: WorkspaceProps }) {
     {denied && <section role="alert" className="mx-auto max-w-2xl rounded-2xl border border-rose-200 bg-white p-8 text-center"><h1 className="text-xl font-bold">{tr("Рұқсат жоқ")}</h1><p className="mt-2 text-sm text-slate-500">{tr("Бұл бөлімге қол жеткізуге рұқсат жоқ")}</p></section>}
     {!denied && tab === "dashboard" && <Dashboard key={sessionUser?.id || "guest"} props={props} />}
     {!denied && tab === "documents" && <DocumentsPage key={sessionUser?.id || "guest"} props={props} />}
-    {!denied && tab === "company" && (props.activeWorkspaceId ? <CompanyWorkspacePage props={props} /> : <CompaniesPage user={sessionUser} setNotice={setNotice} onWorkspaceCreated={workspace => { props.setWorkspaces(current => [...current.filter(item => item.id !== workspace.id), workspace]); props.setActiveWorkspaceId(workspace.id); props.setTab("company"); }} />)}
+    {!denied && tab === "company" && (props.activeWorkspaceId ? <CompanyWorkspacePage key={`${props.activeWorkspaceId}:${props.workspaces.find(item => item.id === props.activeWorkspaceId)?.role || "loading"}`} props={props} /> : <CompaniesPage user={sessionUser} setNotice={setNotice} onWorkspaceCreated={workspace => { props.setWorkspaces(current => [...current.filter(item => item.id !== workspace.id), workspace]); props.setActiveWorkspaceId(workspace.id); props.setTab("company"); }} />)}
     {!denied && tab === "compare" && <AnalysisPage props={props} />}
     {!denied && tab === "templates" && <TemplatesPage props={props} />}
     {!denied && tab === "template-editor" && <TemplateDesignerPage props={props} />}
     {!denied && tab === "editor" && sessionUser && <EditorPage key={`${props.documentId || "new"}-${props.editorKey}`} props={props} />}
     {!denied && tab === "editor" && !sessionUser && <section className="rounded-2xl border border-slate-200 bg-white p-8 text-center"><h1 className="text-xl font-bold">{tr("Редактор жабық")}</h1><p className="my-2 text-sm text-slate-500">{tr("Құжаттарды өңдеу және сақтау үшін жүйеге кіріңіз.")}</p><button onClick={() => props.setAuthMode("login")} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white">{tr("Кіру")}</button></section>}
     {!denied && tab === "history" && <HistoryPage props={props} />}
-    {!denied && tab === "approvals" && sessionUser && <ApprovalInbox setNotice={setNotice} />}
+    {!denied && tab === "approvals" && sessionUser && <ApprovalInbox setNotice={setNotice} onAddDocument={() => props.setTab("documents")} />}
     {tab === "profile" && <AccountSettingsPage props={props} />}
     {(["users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"] as string[]).includes(tab) && <AdminPanel props={props} />}
   </main>;

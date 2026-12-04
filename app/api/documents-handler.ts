@@ -357,14 +357,29 @@ export async function handleApprovalRequest(request: Request, path: string[]) {
   if (!user) return fail("Жүйеге кіріңіз", 401);
   if (!path.length && request.method === "GET") {
     const workspaceFilter = new URL(request.url).searchParams.get("workspaceId");
-    const assigned = store.approvals.filter(flow => flow.steps.some(step => step.approverId === user.id) && (!workspaceFilter || flow.workspaceId === workspaceFilter));
+    const assigned = store.approvals.filter(flow => (flow.steps.some(step => step.approverId === user.id) || flow.requestedBy === user.id) && (!workspaceFilter || flow.workspaceId === workspaceFilter));
     return json(assigned.map(flow => {
       const document = store.documents.find(item => item.id === flow.documentId);
       const step = flow.steps.find(item => item.approverId === user.id);
       const version = document?.versions.find(item => item.version === flow.version);
       const inWorkspace = !flow.workspaceId || store.memberships.some(item => item.workspaceId === flow.workspaceId && item.userId === user.id);
-      return document && !document.deletedAt && version && step && inWorkspace ? { ...flow, step, document: { id: document.id, title: version.title, workspaceId: document.workspaceId, text: version.text } } : null;
+      const isRequester = flow.requestedBy === user.id;
+      const canAccessPersonalDocument = document?.workspaceId || document?.owner === user.email || document?.shares?.some(share => share.email === user.email);
+      return document && !document.deletedAt && version && inWorkspace && (step || isRequester && canAccessPersonalDocument) ? { ...flow, step: step || null, isRequester, canCancel: isRequester && flow.status === "pending", document: { id: document.id, title: version.title, workspaceId: document.workspaceId, text: version.text, canDelete: document.owner === user.email } } : null;
     }).filter(Boolean));
+  }
+  if (path.length === 2 && path[1] === "cancel" && request.method === "POST") {
+    const flow = store.approvals.find(item => item.id === path[0]);
+    if (!flow) return fail("Бекіту сұрауы табылмады", 404);
+    if (flow.requestedBy !== user.id) return fail("Бұл сұрауды тек жіберген адам қайтара алады", 403);
+    if (flow.status !== "pending") return fail("Аяқталған бекіту сұрауын қайтару мүмкін емес", 409);
+    if (flow.workspaceId && !store.memberships.some(item => item.workspaceId === flow.workspaceId && item.userId === user.id)) return fail("Компания мүшелігі жоқ", 403);
+    flow.status = "superseded";
+    const document = store.documents.find(item => item.id === flow.documentId);
+    if (document?.approvalId === flow.id) delete document.approvalId;
+    await writeStore(store);
+    await appendAuditEvent({ workspaceId: flow.workspaceId, actorId: user.id, action: "approval.cancelled", resourceType: "approval", resourceId: flow.id, metadata: { documentId: flow.documentId, version: flow.version } });
+    return json(flow);
   }
   if (path.length === 2 && path[1] === "decision" && request.method === "POST") {
     let body;

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
+import { useRef, useState, type PointerEvent, type KeyboardEvent, type CSSProperties } from "react";
 import { useLanguage } from "./LanguageProvider";
 import Icon, { type IconName } from "./Icon";
 import type { WorkspaceProps } from "./workspace-context";
@@ -20,13 +20,12 @@ const ACTIVITY_WIDTH = 56;
 
 export default function CompanyWorkspacePage({ props }: { props: WorkspaceProps }) {
   const { tr } = useLanguage();
-  const [module, setModule] = useState<Module>("documents");
+  const company = props.workspaces.find(item => item.id === props.activeWorkspaceId);
+  const [module, setModule] = useState<Module>(() => company?.role === "admin" ? "overview" : "documents");
   const [panelOpen, setPanelOpen] = useState(true);
   const [panelWidth, setPanelWidth] = useState(248);
   const [panelSide, setPanelSide] = useState<PanelSide>("left");
   const resizing = useRef(false);
-  const company = props.workspaces.find(item => item.id === props.activeWorkspaceId);
-  useEffect(() => { setModule(company?.role === "admin" ? "overview" : "documents"); }, [company?.id, company?.role]);
   const modules: [Module, string, IconName][] = [
     ...(company?.role === "admin" ? [["overview", "Әкімші шолуы", "settings"] as [Module, string, IconName]] : []),
     ["documents", "Құжаттар тізілімі", "file"],
@@ -65,7 +64,7 @@ export default function CompanyWorkspacePage({ props }: { props: WorkspaceProps 
     if (module === "audit" && company?.role === "admin") return <CompanyAuditPage workspaceId={company.id} />;
     if (module === "templates") return <CompanyTemplatesPage props={props} />;
     if (module === "analysis") return <CompanyAnalysisPage props={props} />;
-    if (module === "processes" && company) return <ApprovalInbox setNotice={props.setNotice} workspaceId={company.id} />;
+    if (module === "processes" && company) return <ApprovalInbox setNotice={props.setNotice} workspaceId={company.id} onAddDocument={() => { setModule("documents"); setPanelOpen(true); }} />;
     return null;
   };
 
