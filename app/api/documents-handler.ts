@@ -5,17 +5,20 @@ import { canAccessModule } from "../lib/access-control";
 import { editorHtmlToText, sanitizeEditorHtml } from "../lib/editor-content";
 import { extractObligationSuggestions, type ObligationType } from "../lib/obligations";
 import type { SavedDocument } from "../lib/documents";
-import { appendAuditEvent, currentUser, readStore, stamp, writeStore } from "./auth/_lib";
+import { appendAuditEvent, currentUser, readStore, stamp, withStoreLock, withStoreReadLock, writeStore } from "./auth/_lib";
 import type { ApprovalFlow, Store, User } from "./auth/_lib";
 
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 const fail = (error: string, status = 400) => json({ error }, status);
 
 export async function handleDocumentRequest(request: Request, path: string[]) {
-  const store = await readStore();
   const url = new URL(request.url);
   const workspaceScope = url.searchParams.has("workspaceId") ? url.searchParams.get("workspaceId") || null : undefined;
-  return handleDocuments(request, path, store, await currentUser(request, store), workspaceScope);
+  const operation = async () => {
+    const store = await readStore();
+    return handleDocuments(request, path, store, await currentUser(request, store), workspaceScope);
+  };
+  return request.method === "GET" ? withStoreReadLock(operation) : withStoreLock(operation);
 }
 
 export async function handleDocuments(request: Request, path: string[], store: Store, user: User | null, workspaceScope?: string | null) {
@@ -30,7 +33,9 @@ export async function handleDocuments(request: Request, path: string[], store: S
       if (document.owner === user.email) return "owner";
       const direct = document.shares?.find(item => item.email === user.email)?.permission;
       const inGroups = store.groups.filter(group => group.workspaceId === document.workspaceId && group.members.includes(user.id)).map(group => document.groupShares?.find(share => share.groupId === group.id)?.permission).filter((value): value is "viewer" | "commenter" | "editor" => !!value);
-      return [direct, ...inGroups].sort((a, b) => ({ none: 0, viewer: 1, commenter: 2, editor: 3 }[b || "none"] - { none: 0, viewer: 1, commenter: 2, editor: 3 }[a || "none"]))[0] || "none";
+      const workspaceDefault: "viewer" | undefined = document.visibility === "workspace" ? "viewer" : undefined;
+      const accessRank: Record<string, number> = { none: 0, viewer: 1, commenter: 2, editor: 3 };
+      return [direct, ...inGroups, workspaceDefault].sort((a, b) => accessRank[b || "none"] - accessRank[a || "none"])[0] || "none";
     }
     if (document.owner === user.email) return "owner";
     return document.shares?.find(item => item.email === user.email)?.permission || "none";
@@ -71,6 +76,17 @@ export async function handleDocuments(request: Request, path: string[], store: S
     document.organization = { ...document.organization, [user.id]: { folder: body.folder === undefined ? previous.folder : body.folder.trim(), tags: body.tags === undefined ? previous.tags : [...new Set<string>(body.tags.map((tag: string) => tag.trim()).filter(Boolean))], favorite: body.favorite === undefined ? previous.favorite : body.favorite } };
     await writeStore(store);
     return json(summarizeDocument(document, user.id));
+  }
+
+  if (path.length === 2 && path[1] === "visibility" && method === "PATCH") {
+    const document = store.documents.find(item => item.id === path[0] && !item.deletedAt && permission(item) === "owner");
+    if (!document || !document.workspaceId) return fail("Компания құжаты немесе иесінің рұқсаты табылмады", 404);
+    let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
+    if (body?.visibility !== "workspace" && body?.visibility !== "private") return fail("Құжаттың көріну күйі қате");
+    document.visibility = body.visibility;
+    await writeStore(store);
+    await appendAuditEvent({ workspaceId: document.workspaceId, actorId: user.id, action: "document.visibility_update", resourceType: "document", resourceId: document.id, metadata: { visibility: document.visibility || "private" } });
+    return json({ visibility: document.visibility });
   }
 
   if (path.length === 2 && path[1] === "metadata" && method === "PATCH") {
@@ -193,7 +209,11 @@ export async function handleDocuments(request: Request, path: string[], store: S
     if (!/^\S+@\S+\.\S+$/.test(email)) return fail("Email пішімі қате");
     const recipient = store.users.find(item => item.email === email);
     const member = !document.workspaceId || !!recipient && store.memberships.some(item => item.workspaceId === document.workspaceId && item.userId === recipient.id);
-    const current = document.shares?.find(item => item.email === email)?.permission || "none";
+    const direct = document.shares?.find(item => item.email === email)?.permission;
+    const groupAccess = recipient && document.workspaceId ? store.groups.filter(group => group.workspaceId === document.workspaceId && group.members.includes(recipient.id)).map(group => document.groupShares?.find(share => share.groupId === group.id)?.permission).filter((value): value is "viewer" | "commenter" | "editor" => !!value) : [];
+    const workspaceAccess = document.visibility === "workspace" && member ? "viewer" : undefined;
+    const ranks: Record<string, number> = { none: 0, viewer: 1, commenter: 2, editor: 3 };
+    const current = [direct, ...groupAccess, workspaceAccess].sort((a, b) => ranks[b || "none"] - ranks[a || "none"])[0] || "none";
     return json({ exists: !!recipient, member, current });
   }
   if (path.length === 2 && path[1] === "shares" && method === "POST") {
@@ -326,6 +346,7 @@ export async function handleDocuments(request: Request, path: string[], store: S
     const document: SavedDocument = existing || {
       id: randomUUID(), owner: user.email, title,
       workspaceId,
+      visibility: workspaceId ? "workspace" : "private",
       source: body.source === "upload" ? "upload" : "editor",
       createdAt: now, updatedAt: now, versions: [],
     };
@@ -353,6 +374,10 @@ export async function handleDocuments(request: Request, path: string[], store: S
 }
 
 export async function handleApprovalRequest(request: Request, path: string[]) {
+  return request.method === "GET" ? withStoreReadLock(() => handleApprovalRequestUnlocked(request, path)) : withStoreLock(() => handleApprovalRequestUnlocked(request, path));
+}
+
+async function handleApprovalRequestUnlocked(request: Request, path: string[]) {
   const store = await readStore(), user = await currentUser(request, store);
   if (!user) return fail("Жүйеге кіріңіз", 401);
   if (!path.length && request.method === "GET") {

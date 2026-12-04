@@ -12,6 +12,7 @@ export type SavedDocument = {
   id: string;
   owner: string;
   workspaceId?: string;
+  visibility?: "private" | "workspace";
   dueDate?: string;
   obligations?: ContractObligation[];
   approvalId?: string;
@@ -27,7 +28,7 @@ export type SavedDocument = {
   versions: DocumentVersion[];
 };
 
-export type DocumentSummary = Pick<SavedDocument, "id" | "title" | "source" | "createdAt" | "updatedAt" | "workspaceId" | "dueDate" | "obligations"> & {
+export type DocumentSummary = Pick<SavedDocument, "id" | "title" | "source" | "createdAt" | "updatedAt" | "workspaceId" | "visibility" | "dueDate" | "obligations"> & {
   folder: string;
   tags: string[];
   favorite: boolean;
@@ -51,6 +52,7 @@ export function summarizeDocument(document: SavedDocument, userId?: string): Doc
     title: document.title,
     source: document.source,
     workspaceId: document.workspaceId,
+    visibility: document.visibility || "private",
     dueDate: document.dueDate,
     obligations: document.obligations || [],
     createdAt: document.createdAt,
