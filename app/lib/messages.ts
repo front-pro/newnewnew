@@ -2927,6 +2927,12 @@ export const messages: Record<string, readonly [string, string]> = {
   "қақтығыс": ["конфликт", "conflicts"],
   "өзгерген": ["изменено", "changed"],
   "Нәтижені ашу": ["Открыть результат", "Open result"],
+  "Құжаттар — құжат әрекеттері; талдаулар — салыстырулар; үлгілер — үлгі әрекеттері; командалар — компания мен мүшелік; басқа — аккаунт және әкімшілік әрекеттері. Пайыз таңдалған кезеңдегі үлесті көрсетеді.": ["Документы — действия с документами; анализы — сравнения; шаблоны — действия с шаблонами; команды — компании и членство; другое — действия аккаунтов и администрирования. Процент показывает долю за выбранный период.", "Documents are document actions; analyses are comparisons; templates are template actions; teams are company and membership events; other includes account and admin actions. Percentages show the share of activity in the selected period."],
+  "Сан мен пайыз барлық аккаунт санына қатысты.": ["Количество и процент рассчитаны от общего числа аккаунтов.", "Counts and percentages are based on all accounts."],
+  "Пайыз тіркелген аккаунттардың жалпы санынан есептеледі.": ["Процент рассчитан от общего числа зарегистрированных аккаунтов.", "Percentages are based on all registered accounts."],
+  "Күнтізбе: басталу күні": ["Календарь: дата начала", "Calendar: start date"],
+  "Күнтізбе: аяқталу күні": ["Календарь: дата окончания", "Calendar: end date"],
+  "Күнтізбеден аралық таңдаңыз. Бос күн өрісі сүзілмейді.": ["Выберите диапазон в календаре. Пустая дата не ограничивает результаты.", "Choose a date range in the calendar. An empty date leaves results unfiltered."],
   "Бұл күндері талдау жүргізілмеген": ["В эти дни анализы не запускались", "No analyses were run on these days"],
 };
 
