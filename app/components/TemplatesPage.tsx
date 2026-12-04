@@ -21,7 +21,8 @@ export default function TemplatesPage({ props }: { props: WorkspaceProps }) {
 
   if (!sessionUser) return <section className={`${card} text-center`}><h1 className="text-xl font-bold">{tr("Үлгілер кітапханасы жабық")}</h1><p className="my-2 text-sm text-slate-500">{tr("Үлгілерді көру үшін жүйеге кіріңіз.")}</p><button onClick={() => setAuthMode("login")} className={`${button} bg-blue-600 text-white`}>{tr("Кіру")}</button></section>;
 
-  const templateCards = filtered.map(template => <TemplateCard key={template.id} template={template} onOpen={() => setOpenTemplate(template)} onUse={() => void editTemplate(template)} onDownload={() => downloadText(template.body || "", `template-${template.id}.txt`)} onDelete={!template.locked && (sessionUser.role === "admin" || template.owner === sessionUser.email) ? () => void deleteTemplate(template) : undefined}/>);
+  const canManage = (template: typeof templates[number]) => !template.locked && (sessionUser.role === "admin" || template.owner === sessionUser.email);
+  const templateCards = filtered.map(template => <TemplateCard key={template.id} template={template} onOpen={() => setOpenTemplate(template)} onUse={() => void editTemplate(template)} onEdit={canManage(template) ? () => beginTemplateDesign(template) : undefined} onDownload={() => downloadText(template.body || "", `template-${template.id}.txt`)} onDelete={canManage(template) ? () => { if (window.confirm(`${tr("Осы үлгіні өшіргіңіз келе ме?")}\n\n${template.title}`)) void deleteTemplate(template); } : undefined}/>);
   const bodyMarkup = openTemplate && editorHtmlFromText(openTemplate.body || "");
   const accent = openTemplate?.design?.accent || "#2563eb";
 
