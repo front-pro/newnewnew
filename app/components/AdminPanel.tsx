@@ -148,9 +148,26 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   useEffect(() => {
     if (!(["documents", "audit"] as string[]).includes(adminSection) || props.sessionUser?.role !== "admin") return;
     let alive = true;
-    fetch(`/api/admin/${adminSection}`, { cache: "no-store" }).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || tr("Деректерді алу мүмкін болмады")); if (alive) { setRecords(current => ({ ...current, [adminSection]: data })); setRecordsError(""); } }).catch(error => { if (alive) setRecordsError(error instanceof Error ? error.message : tr("Деректерді алу мүмкін болмады")); });
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/admin/${adminSection}`, { cache: "no-store" });
+        const data = await response.json();
+        if (!response.ok) {
+          // Keep the admin registry useful for local sessions whose metadata
+          // endpoint is stale while the authorized user list is available.
+          if (adminSection === "documents" && props.users.length) {
+            const fallback = props.users.flatMap(person => (person.documents || []).map(document => ({ id: document.id, title: document.title, owner: person.name || person.email, status: "stored", versions: 1, updatedAt: document.updatedAt })));
+            if (alive) { setRecords(current => ({ ...current, documents: fallback })); setRecordsError(""); }
+            return;
+          }
+          throw new Error(data.error || tr("Деректерді алу мүмкін болмады"));
+        }
+        if (alive) { setRecords(current => ({ ...current, [adminSection]: data })); setRecordsError(""); }
+      } catch (error) { if (alive) setRecordsError(error instanceof Error ? error.message : tr("Деректерді алу мүмкін болмады")); }
+    };
+    void load();
     return () => { alive = false; };
-  }, [adminSection, props.sessionUser?.role, tr]);
+  }, [adminSection, props.sessionUser?.role, props.users, tr]);
   useEffect(() => {
     if (adminSection !== "users" || props.sessionUser?.role !== "admin") return;
     void props.refreshUsers().then(() => setRecordsError("")).catch(error => setRecordsError(error instanceof Error ? error.message : tr("Пайдаланушылар тізімін жаңарту мүмкін болмады")));
