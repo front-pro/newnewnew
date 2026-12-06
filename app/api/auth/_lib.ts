@@ -7,7 +7,7 @@ import type { AccessModule } from "../../lib/access-control";
 import { databaseSchema } from "./schema";
 
 export type User = { id: string; name: string; email: string; salt: string; hash: string; role: "user" | "employee" | "admin"; permissions?: AccessModule[]; platformRole?: "operator"; avatar?: string; company?: string; position?: string; emailVerifiedAt?: string | null; suspendedAt?: string | null };
-export type SessionRecord = string | { id: string; userId: string; createdAt: string; expiresAt: string; userAgent: string };
+export type SessionRecord = string | { id: string; userId: string; createdAt: string; expiresAt: string; userAgent: string; impersonationReason?: string };
 export type WorkspaceRole = "member" | "admin";
 export type Workspace = { id: string; name: string; ownerId: string; createdAt: string };
 export type WorkspaceMembership = { workspaceId: string; userId: string; role: WorkspaceRole; joinedAt: string };

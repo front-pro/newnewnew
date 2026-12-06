@@ -194,8 +194,8 @@ function Workspace() {
         }).catch(() => { });
         fetch("/api/admin/act-as", { cache: "no-store" }).then(response => response.json()).then(data => setIsImpersonating(!!data.active)).catch(() => {});
     }, [refreshAccountData, restoreAccountDocument]);
-    const startImpersonation = useCallback(async (email: string) => {
-        const response = await fetch("/api/admin/act-as", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) });
+    const startImpersonation = useCallback(async (email: string, reason: string) => {
+        const response = await fetch("/api/admin/act-as", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, reason }) });
         const data = await response.json(); if (!response.ok) throw new Error(data.error || tr("Аккаунтты ашу мүмкін болмады"));
         setIsImpersonating(true); setSessionUser(data.user); setTab("dashboard"); setActiveWorkspaceId(null); setNotice(tr("Пайдаланушы аккаунты ашылды. Қайтару батырмасы жоғарғы панельде."));
         await refreshAccountData(data.user);

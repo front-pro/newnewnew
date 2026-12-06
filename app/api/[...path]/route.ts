@@ -126,7 +126,7 @@ async function handle(request: Request) {
         const events = await readRecentAuditEvents(5000);
         const auditRows = events.map(event => {
           const actor = store.users.find(person => person.id === event.actorId);
-          return { id: event.id, actor: actor?.name || actor?.email || "Жүйе", email: actor?.email || "", type: auditType(event.action), title: event.action, at: event.createdAt, details: [event.resourceType, event.resourceId].filter(Boolean).join(" · ") };
+          return { id: event.id, actor: actor?.name || actor?.email || "Жүйе", email: actor?.email || "", type: auditType(event.action), title: event.action, at: event.createdAt, details: [event.resourceType, event.resourceId, event.metadata.reason ? `Себеп: ${event.metadata.reason}` : ""].filter(Boolean).join(" · ") };
         });
         const legacyRows = store.log.slice(-5000).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, email: entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
         const params = url.searchParams, query = (params.get("q") || "").trim().toLocaleLowerCase().slice(0, 200), type = params.get("type") || "all", period = params.get("period") || "all";
@@ -152,19 +152,24 @@ async function handle(request: Request) {
       const body = await request.json();
       if (body.action === "stop") {
         if (!originalAdmin) return fail("Әкімші сессиясы табылмады", 401);
+        const targetUserId = sessionUserId(store.sessions[targetToken]);
         if (targetToken && targetToken !== adminToken) delete store.sessions[targetToken];
         store.log.push({ owner: originalAdmin.email, type: "Әкімші аудиті", tone: "blue", title: "Пайдаланушы аккаунтын қарау аяқталды", meta: `${stamp()} · ${originalAdmin.email}` });
         await writeStore(store);
+        await appendAuditEvent({ actorId: originalAdmin.id, action: "admin.impersonation.stop", resourceType: "user", resourceId: targetUserId });
         const response = json({ user: publicUser(originalAdmin) }); response.headers.append("Set-Cookie", cookieHeader(adminToken)); response.headers.append("Set-Cookie", `kt_admin_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${process.env.NODE_ENV === "production" ? "; Secure" : ""}`); return response;
       }
       const admin = await currentUser(request, store);
       if (!admin || admin.role !== "admin" || adminToken) return fail("Бұл әрекет тек әкімшіге қолжетімді", 403);
+      const reason = typeof body.reason === "string" ? body.reason.trim().slice(0, 500) : "";
+      if (reason.length < 8) return fail("Аккаунтты ашу себебін кемінде 8 таңбамен жазыңыз");
       const target = store.users.find(person => person.email === String(body.email || "").toLowerCase());
       if (!target || target.id === admin.id) return fail("Пайдаланушы табылмады", 404);
       if (target.suspendedAt) return fail("Тоқтатылған аккаунтты ашуға болмайды", 403);
       const impersonationToken = createSession(store, target, request);
-      store.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: `${target.email} аккаунтын қарау басталды`, meta: `${stamp()} · ${admin.email}` });
+      store.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: `${target.email} аккаунтын қарау басталды`, meta: `${stamp()} · ${admin.email} · Себеп: ${reason}` });
       await writeStore(store);
+      await appendAuditEvent({ actorId: admin.id, action: "admin.impersonation.start", resourceType: "user", resourceId: target.id, metadata: { reason } });
       const response = json({ user: publicUser(target) }); response.headers.append("Set-Cookie", cookieHeader(impersonationToken)); response.headers.append("Set-Cookie", `kt_admin_session=${encodeURIComponent(targetToken)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=604800${process.env.NODE_ENV === "production" ? "; Secure" : ""}`); return response;
     }
     if (path[0] === "admin" && path[1] === "overview" && path.length === 2 && method === "GET") {
@@ -383,6 +388,11 @@ async function handle(request: Request) {
         if (sort === "status" || sort === "status-desc") return (Number(!!b.emailVerifiedAt) - Number(!!a.emailVerifiedAt)) * (sort === "status-desc" ? -1 : 1) || byName;
         return byName;
       });
+      if (params.get("export") === "csv") {
+        const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+        const csv = ["id,name,email,role,emailVerified,suspended", ...matching.map(person => [person.id, person.name, person.email, person.role, !!person.emailVerifiedAt, !!person.suspendedAt].map(escape).join(","))].join("\r\n");
+        return new Response(`\uFEFF${csv}`, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="users.csv"', "Cache-Control": "private, no-store" } });
+      }
       const total = matching.length;
       const rows = matching.slice((page - 1) * pageSize, page * pageSize);
       const users = rows.map(({ id, name, email, role: storedRole, permissions, emailVerifiedAt, avatar, company, position, suspendedAt }) => {

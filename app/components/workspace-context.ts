@@ -28,7 +28,7 @@ export type WorkspaceProps = {
   setOpenTemplate: Dispatch<SetStateAction<Template | null>>;
   sessionUser: SessionUser | null;
   isImpersonating: boolean;
-  startImpersonation: (email: string) => Promise<void>;
+  startImpersonation: (email: string, reason: string) => Promise<void>;
   stopImpersonation: () => Promise<void>;
   setSessionUser: Dispatch<SetStateAction<SessionUser | null>>;
   logout: () => Promise<void>;
