@@ -3,7 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SavedDocument } from "../../lib/documents";
-import type { AccessModule } from "../../lib/access-control";
+import { accessModules, type AccessModule } from "../../lib/access-control";
 import { databaseSchema } from "./schema";
 
 export type User = { id: string; name: string; email: string; salt: string; hash: string; role: "user" | "employee" | "admin"; permissions?: AccessModule[]; platformRole?: "operator"; avatar?: string; company?: string; position?: string; emailVerifiedAt?: string | null; suspendedAt?: string | null };
@@ -342,6 +342,12 @@ export function getSessionToken(request: Request) {
   try { return decodeURIComponent(item.slice("kt_session=".length)); } catch { return ""; }
 }
 export function cookieHeader(token: string) { return `kt_session=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? 604800 : 0}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`; }
-export async function currentUser(request: Request, store?: Store) { const data = store || await readStore(); const id = sessionUserId(data.sessions[getSessionToken(request)]); return data.users.find(user => user.id === id && !user.suspendedAt) || null; }
+export function withRoleDefaults(store: Store, user: User): User {
+  if (user.role === "admin" || Array.isArray(user.permissions)) return user;
+  const policies = store.adminSettings?.rolePermissions as Partial<Record<"user" | "employee", unknown>> | undefined;
+  const configured = policies?.[user.role];
+  return Array.isArray(configured) ? { ...user, permissions: configured.filter((module): module is AccessModule => typeof module === "string" && accessModules.includes(module as AccessModule)) } : user;
+}
+export async function currentUser(request: Request, store?: Store) { const data = store || await readStore(); const id = sessionUserId(data.sessions[getSessionToken(request)]); const user = data.users.find(item => item.id === id && !item.suspendedAt); return user ? withRoleDefaults(data, user) : null; }
 export const stamp = () => new Date().toISOString().slice(0, 16).replace("T", " ");
 

@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import os from "node:os";
-import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, deliverAuthEmail, getSessionToken, newToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, tokenHash, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
+import nodePath from "node:path";
+import { readdir, stat } from "node:fs/promises";
+import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, deliverAuthEmail, getSessionToken, newToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, tokenHash, withRoleDefaults, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
 import type { Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
@@ -73,7 +75,7 @@ async function handle(request: Request) {
       if (!delivered) return fail("Қалпына келтіру хатын жіберу мүмкін болмады. Email жеткізу баптауын тексеріңіз.", 503);
       return json({ ok: true });
     }
-    if (path[0] === "admin" && ["settings", "documents", "audit", "dashboard", "approvals"].includes(path[1] || "")) {
+    if (path[0] === "admin" && ["settings", "roles", "documents", "audit", "dashboard", "approvals"].includes(path[1] || "")) {
       const store = await readStore(), admin = await currentUser(request, store);
       if (admin?.role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", admin ? 403 : 401);
       if (path[1] === "dashboard" && method === "GET") {
@@ -114,6 +116,21 @@ async function handle(request: Request) {
         store.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: "Жүйе баптаулары жаңартылды", meta: `${stamp()} · ${entries.map(([key]) => key).join(", ")}` });
         await writeStore(store);
         return json(store.adminSettings);
+      }
+      if (path[1] === "roles" && method === "GET") {
+        const configured = store.adminSettings?.rolePermissions as Partial<Record<"user" | "employee", unknown>> | undefined;
+        const defaults = (role: "user" | "employee") => Array.isArray(configured?.[role]) ? configured[role] : accessModules;
+        return json({ user: defaults("user"), employee: defaults("employee"), modules: accessModules });
+      }
+      if (path[1] === "roles" && method === "PATCH") {
+        const body = await request.json(), role = body?.role, permissions = body?.permissions;
+        if (!(role === "user" || role === "employee") || !Array.isArray(permissions) || permissions.length > accessModules.length || permissions.some((module: unknown) => typeof module !== "string" || !accessModules.includes(module as typeof accessModules[number]))) return fail("Әдепкі рөл құқықтары қате");
+        const current = (store.adminSettings?.rolePermissions || {}) as Record<string, unknown>;
+        store.adminSettings = { ...(store.adminSettings || {}), rolePermissions: { ...current, [role]: [...new Set(permissions)] } };
+        store.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: "Рөлдің әдепкі құқықтары өзгертілді", meta: `${stamp()} · ${role} · ${[...new Set(permissions)].join(", ")}` });
+        await writeStore(store);
+        await appendAuditEvent({ actorId: admin.id, action: "admin.role_policy.update", resourceType: "role", resourceId: role, metadata: { permissions: [...new Set(permissions)].join(",") } });
+        return json({ role, permissions: [...new Set(permissions)] });
       }
       if (path[1] === "documents" && method === "GET") {
         const params = url.searchParams, page = Math.max(1, Math.min(100000, Number(params.get("page")) || 1)), pageSize = 25;
@@ -176,6 +193,15 @@ async function handle(request: Request) {
       const store = await readStore(), user = await currentUser(request, store);
       if (user?.role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", user ? 403 : 401);
       const now = Date.now(), liveSessions = Object.values(store.sessions).filter(session => typeof session !== "string" && Date.parse(session.expiresAt) > now).length;
+      const backupDirectory = nodePath.resolve(process.env.KT_AGENT_BACKUP_DIR || nodePath.join(process.env.KT_AGENT_DATA_DIR || nodePath.join(process.cwd(), ".data"), "backups"));
+      let backupFiles: { name: string; modifiedAt: string; modifiedMs: number }[] = [];
+      try {
+        const entries = await readdir(backupDirectory, { withFileTypes: true });
+        backupFiles = (await Promise.all(entries.filter(entry => entry.isFile() && /^agent-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.sqlite$/.test(entry.name)).map(async entry => {
+          const info = await stat(nodePath.join(backupDirectory, entry.name));
+          return { name: entry.name, modifiedAt: info.mtime.toISOString(), modifiedMs: info.mtimeMs };
+        }))).sort((a, b) => b.modifiedMs - a.modifiedMs);
+      } catch { /* A missing backup directory means no managed snapshots yet. */ }
       const memory = process.memoryUsage(), totalMemory = os.totalmem(), freeMemory = os.freemem();
       const requestedDays = Number(new URL(request.url).searchParams.get("days"));
       const days = [7, 14, 30].includes(requestedDays) ? requestedDays : 14;
@@ -197,7 +223,7 @@ async function handle(request: Request) {
         capturedAt: new Date(now).toISOString(), uptimeSeconds: Math.floor(process.uptime()),
         memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, heapTotalBytes: memory.heapTotal, systemUsedBytes: totalMemory - freeMemory, systemTotalBytes: totalMemory },
         cpu: { cores: os.cpus().length, loadAverage: os.loadavg() },
-        days, daily, roles, approvalMetrics, health: { emailDeliveryConfigured: !!process.env.KT_EMAIL_DELIVERY_URL && !!process.env.KT_EMAIL_DELIVERY_TOKEN, mfaEnabled: false, automatedBackupsEnabled: false, storage: "SQLite · бір сервер" }, verification: { verified: store.users.filter(person => !!person.emailVerifiedAt).length, unverified: store.users.filter(person => !person.emailVerifiedAt).length },
+        days, daily, roles, approvalMetrics, health: { emailDeliveryConfigured: !!process.env.KT_EMAIL_DELIVERY_URL && !!process.env.KT_EMAIL_DELIVERY_TOKEN, antivirusConfigured: !!process.env.KT_ANTIVIRUS_COMMAND, mfaEnabled: false, automatedBackupsEnabled: false, latestBackupAt: backupFiles[0]?.modifiedAt || null, backupCount: backupFiles.length, storage: "SQLite · бір сервер" }, verification: { verified: store.users.filter(person => !!person.emailVerifiedAt).length, unverified: store.users.filter(person => !person.emailVerifiedAt).length },
         counts: { users: store.users.length, verifiedUsers: store.users.filter(person => !!person.emailVerifiedAt).length, documents: store.documents.length, templates: store.templates.length, analyses: Object.keys(store.analyses).length, liveSessions },
         activity: activity.slice(0, 500),
       });
@@ -368,6 +394,31 @@ async function handle(request: Request) {
       await writeStore(store);
       return json({ ok: true });
     }
+    if (path[0] === "users" && path[1] === "bulk" && method === "POST") {
+      if (!user || role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", user ? 403 : 401);
+      const body = await request.json();
+      const action = body?.action;
+      const emails = Array.isArray(body?.emails) ? [...new Set(body.emails.filter((email: unknown): email is string => typeof email === "string").map((email: string) => email.trim().toLowerCase()))] : [];
+      if (!(action === "suspend" || action === "restore") || emails.length < 1 || emails.length > 100) return fail("Жаппай әрекеттің деректері қате");
+      if (emails.includes(user.email)) return fail("Өз аккаунтыңызды жаппай әрекетке қоса алмайсыз", 409);
+      const targets = emails.map(email => store.users.find(person => person.email === email));
+      if (targets.some(target => !target)) return fail("Таңдалған пайдаланушылардың бірі табылмады", 404);
+      const resolved = targets as User[];
+      if (action === "suspend" && resolved.some(target => target.role === "admin" && !target.suspendedAt) && store.users.filter(person => person.role === "admin" && !person.suspendedAt && !emails.includes(person.email)).length < 1) return fail("Жүйеде кемінде бір белсенді әкімші қалуы керек", 409);
+      for (const target of resolved) {
+        if (action === "suspend" && !target.suspendedAt) {
+          target.suspendedAt = new Date().toISOString();
+          for (const [token, session] of Object.entries(store.sessions)) if (sessionUserId(session) === target.id) delete store.sessions[token];
+          await appendAuditEvent({ actorId: user.id, action: "admin.user.suspend", resourceType: "user", resourceId: target.id, metadata: { targetEmail: target.email, bulk: true } });
+        } else if (action === "restore" && target.suspendedAt) {
+          target.suspendedAt = null;
+          await appendAuditEvent({ actorId: user.id, action: "admin.user.reactivate", resourceType: "user", resourceId: target.id, metadata: { targetEmail: target.email, bulk: true } });
+        }
+      }
+      store.log.push({ owner: user.email, type: "Әкімші аудиті", tone: action === "suspend" ? "rose" : "blue", title: action === "suspend" ? "Пайдаланушылар жаппай тоқтатылды" : "Пайдаланушылар жаппай қайта қосылды", meta: `${stamp()} · ${emails.join(", ")}` });
+      await writeStore(store);
+      return json({ ok: true, affected: resolved.length });
+    }
     if (path[0] === "users" && method === "GET") {
       if (role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", user ? 403 : 401);
       const params = new URL(request.url).searchParams;
@@ -399,7 +450,7 @@ async function handle(request: Request) {
         const userRole = roles.includes(storedRole) ? storedRole : "user";
         const activeSessions = Object.values(store.sessions).filter(session => sessionUserId(session) === id);
         const lastSessionAt = activeSessions.map(session => typeof session === "string" ? "" : session.createdAt).filter(Boolean).sort().at(-1) || null;
-        return { id, name, email, role: userRole, permissions: effectivePermissions({ role: userRole, permissions }), emailVerified: !!emailVerifiedAt, suspendedAt: suspendedAt || null, activeSessionCount: activeSessions.length, lastSessionAt, avatar: avatar || null, company: company || "", position: position || "", documents: store.documents.filter(document => document.owner === email && !document.deletedAt).map(({ id: documentId, title, source, createdAt, updatedAt }) => ({ id: documentId, title, source, createdAt, updatedAt })), activity: store.log.filter(entry => entry.owner === email).slice(-20).reverse().map(({ type, title, meta, documentId }) => ({ type, title, meta, documentId })) };
+        return { id, name, email, role: userRole, permissions: effectivePermissions(withRoleDefaults(store, { id, name, email, role: userRole, permissions } as User)), emailVerified: !!emailVerifiedAt, suspendedAt: suspendedAt || null, activeSessionCount: activeSessions.length, lastSessionAt, avatar: avatar || null, company: company || "", position: position || "", documents: store.documents.filter(document => document.owner === email && !document.deletedAt).map(({ id: documentId, title, source, createdAt, updatedAt }) => ({ id: documentId, title, source, createdAt, updatedAt })), activity: store.log.filter(entry => entry.owner === email).slice(-20).reverse().map(({ type, title, meta, documentId }) => ({ type, title, meta, documentId })) };
       });
       const counts = { total: store.users.length, verified: store.users.filter(person => !!person.emailVerifiedAt).length, admin: store.users.filter(person => person.role === "admin").length, employee: store.users.filter(person => person.role === "employee").length };
       return json({ users, total, page, pageSize, counts });
@@ -441,7 +492,7 @@ async function handle(request: Request) {
       if (body.permissions !== undefined) {
         if (!Array.isArray(body.permissions) || body.permissions.some((value: unknown) => typeof value !== "string" || !accessModules.includes(value as typeof accessModules[number]))) return fail("Рұқсаттар тізімі қате");
         if (target.role === "admin") return fail("Әкімшіге барлық бөлімдер қолжетімді");
-        const previousPermissions = effectivePermissions(target);
+        const previousPermissions = effectivePermissions(withRoleDefaults(store, target));
         const nextPermissions = [...new Set(body.permissions as typeof accessModules[number][])];
         target.permissions = nextPermissions;
         if (previousPermissions.join(",") !== nextPermissions.join(",")) {
@@ -450,7 +501,7 @@ async function handle(request: Request) {
         }
       }
       await writeStore(store);
-      return json({ name: target.name, email: target.email, role: target.role, permissions: effectivePermissions(target), emailVerified: !!target.emailVerifiedAt, suspendedAt: target.suspendedAt || null });
+      return json({ name: target.name, email: target.email, role: target.role, permissions: effectivePermissions(withRoleDefaults(store, target)), emailVerified: !!target.emailVerifiedAt, suspendedAt: target.suspendedAt || null });
     }
     return fail("API маршрут табылмады", 404);
   } catch (error) { return apiError(error); }

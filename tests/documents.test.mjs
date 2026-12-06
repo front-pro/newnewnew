@@ -11,7 +11,7 @@ import path from "node:path";
 import { PDFDocument, StandardFonts } from "pdf-lib";
 import { scannedPdf } from "./helpers/scanned-pdf.mjs";
 
-let server, directory, base, cookie, otherCookie, document;
+let server, directory, base, cookie, otherCookie, adminCookie, document;
 let output = "";
 
 async function api(route, { method = "GET", body, session = cookie, headers: extraHeaders = {} } = {}) {
@@ -23,17 +23,23 @@ async function api(route, { method = "GET", body, session = cookie, headers: ext
   return { response, data: await response.json() };
 }
 
+async function upload(file, session = cookie) {
+  const form = new FormData(); form.set("file", file);
+  const response = await fetch(`${base}/api/files/parse`, { method: "POST", headers: session ? { Cookie: session } : {}, body: form });
+  return { response, data: await response.json() };
+}
+
 before(async () => {
   directory = await mkdtemp(path.join(tmpdir(), "kt-documents-test-"));
-  const user = (id, email, password) => { const salt = randomBytes(16).toString("hex"); return { id, name: email, email, salt, hash: scryptSync(password, salt, 64).toString("hex"), role: email === "employee@kt.kz" ? "employee" : "user" }; };
-  await writeFile(path.join(directory, "agent.json"), JSON.stringify({ users: [user("legacy-user", "user@kt.kz", "User12345"), user("legacy-employee", "employee@kt.kz", "Employee123")], docs: { "user@kt.kz": "Бұрын сақталған құжат" }, versions: { "user@kt.kz": 4 }, documents: { "employee@kt.kz": [{ id: "old-file", title: "Бұрынғы тізім.txt", text: "Қолданыстағы құжат", updatedAt: "2026-11-06 10:00", version: 3 }] } }));
+  const user = (id, email, password) => { const salt = randomBytes(16).toString("hex"); return { id, name: email, email, salt, hash: scryptSync(password, salt, 64).toString("hex"), role: email === "employee@kt.kz" ? "employee" : email.startsWith("admin") ? "admin" : "user" }; };
+  await writeFile(path.join(directory, "agent.json"), JSON.stringify({ users: [user("legacy-user", "user@kt.kz", "User12345"), user("legacy-employee", "employee@kt.kz", "Employee123"), user("legacy-admin", "admin@kt.kz", "Admin12345")], docs: { "user@kt.kz": "Бұрын сақталған құжат" }, versions: { "user@kt.kz": 4 }, documents: { "employee@kt.kz": [{ id: "old-file", title: "Бұрынғы тізім.txt", text: "Қолданыстағы құжат", updatedAt: "2026-11-06 10:00", version: 3 }] } }));
   const socket = createServer();
   socket.listen(0, "127.0.0.1");
   await once(socket, "listening");
   const port = socket.address().port;
   await new Promise(resolve => socket.close(resolve));
   base = `http://127.0.0.1:${port}`;
-  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], { env: { ...process.env, KT_AGENT_DATA_DIR: directory, KT_EMAIL_DEV_TOKENS: "1" }, stdio: ["ignore", "pipe", "pipe"] });
+  server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "--hostname", "127.0.0.1", "--port", String(port)], { env: { ...process.env, KT_AGENT_DATA_DIR: directory, KT_EMAIL_DEV_TOKENS: "1", KT_ANTIVIRUS_COMMAND: process.execPath, KT_ANTIVIRUS_ARGS: JSON.stringify([path.join(process.cwd(), "tests", "helpers", "accept-antivirus.mjs")]) }, stdio: ["ignore", "pipe", "pipe"] });
   server.stdout.on("data", chunk => { output += chunk; });
   server.stderr.on("data", chunk => { output += chunk; });
   let ready = false;
@@ -48,6 +54,8 @@ before(async () => {
   cookie = login.response.headers.get("set-cookie").split(";")[0];
   const other = await api("auth/login", { method: "POST", session: "", body: { email: "employee@kt.kz", password: "Employee123" } });
   otherCookie = other.response.headers.get("set-cookie").split(";")[0];
+  const admin = await api("auth/login", { method: "POST", session: "", body: { email: "admin@kt.kz", password: "Admin12345" } });
+  adminCookie = admin.response.headers.get("set-cookie").split(";")[0];
 });
 
 after(async () => {
@@ -62,6 +70,43 @@ after(async () => {
 test("guests cannot list or save documents", async () => {
   assert.equal((await api("documents", { session: "" })).response.status, 401);
   assert.equal((await api("documents", { session: "", method: "POST", body: { text: "test" } })).response.status, 401);
+});
+
+test("file parsing rejects guests, unsupported extensions, and archive type spoofing", async () => {
+  const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0x00]);
+  assert.equal((await upload(new File(["hello"], "sample.exe"), "")).response.status, 401);
+  assert.equal((await upload(new File(["hello"], "sample.exe"))).response.status, 415);
+  assert.equal((await upload(new File(["not a zip"], "sample.docx"))).response.status, 422);
+  assert.equal((await upload(new File([bytes], "sample.pdf"))).response.status, 422);
+});
+
+test("platform admin endpoints reject regular users", async () => {
+  assert.equal((await api("admin/audit")).response.status, 403);
+  assert.equal((await api("admin/settings", { method: "PATCH", body: { settings: { license: { userLimit: 1 } } } })).response.status, 403);
+  assert.equal((await api("users/bulk", { method: "POST", body: { action: "suspend", emails: ["employee@kt.kz"] } })).response.status, 403);
+});
+
+test("admin bulk account actions are bounded, audited, and protect the acting admin", async () => {
+  assert.equal((await api("users/bulk", { method: "POST", session: adminCookie, body: { action: "suspend", emails: ["admin@kt.kz"] } })).response.status, 409);
+  const suspended = await api("users/bulk", { method: "POST", session: adminCookie, body: { action: "suspend", emails: ["employee@kt.kz"] } });
+  assert.equal(suspended.response.status, 200);
+  assert.equal(suspended.data.affected, 1);
+  const listing = await api("users?account=suspended", { session: adminCookie });
+  assert.ok(listing.data.users.some(person => person.email === "employee@kt.kz"));
+  const restored = await api("users/bulk", { method: "POST", session: adminCookie, body: { action: "restore", emails: ["employee@kt.kz"] } });
+  assert.equal(restored.response.status, 200);
+  const relogin = await api("auth/login", { method: "POST", session: "", body: { email: "employee@kt.kz", password: "Employee123" } });
+  assert.equal(relogin.response.status, 200);
+  otherCookie = relogin.response.headers.get("set-cookie").split(";")[0];
+});
+
+test("role policy defaults restrict APIs for users without individual permissions", async () => {
+  const saved = await api("admin/roles", { method: "PATCH", session: adminCookie, body: { role: "employee", permissions: ["dashboard"] } });
+  assert.equal(saved.response.status, 200);
+  assert.equal((await api("documents", { session: otherCookie })).response.status, 403);
+  const restored = await api("admin/roles", { method: "PATCH", session: adminCookie, body: { role: "employee", permissions: ["dashboard", "compare", "documents", "templates", "editor", "history", "approvals", "company"] } });
+  assert.equal(restored.response.status, 200);
+  assert.equal((await api("documents", { session: otherCookie })).response.status, 200);
 });
 
 test("legacy text is migrated without inventing previous versions", async () => {

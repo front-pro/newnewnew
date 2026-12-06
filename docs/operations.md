@@ -17,6 +17,7 @@
 - `KT_AGENT_DATA_DIR`: persistent writable storage location; do not place it in an ephemeral deployment directory.
 - `KT_BOOTSTRAP_ADMIN_EMAIL` and `KT_BOOTSTRAP_ADMIN_PASSWORD`: create the first admin when initializing a new database. Use a unique strong password and remove the secret from the runtime environment after provisioning.
 - `KT_EMAIL_DELIVERY_URL` and `KT_EMAIL_DELIVERY_TOKEN`: HTTPS JSON endpoint and bearer token for verification and password-reset emails. The endpoint receives `{ "to", "subject", "text" }` and must return a successful HTTP status only after accepting delivery.
+- `KT_ANTIVIRUS_COMMAND`: path to an antivirus command that exits with code 0 only when the file is clean. Configure a maintained scanner such as ClamAV. The app removes its temporary scan file after each request; production file parsing returns 503 until a scanner command is configured. Scanner nonzero exits reject the upload. `KT_ANTIVIRUS_ARGS` can provide a JSON array of fixed argument strings before the app appends `--no-summary <temporary-file>`; use it only when the scanner wrapper requires a prefix.
 - `KT_PLATFORM_OPERATOR_EMAILS`: comma-separated addresses that receive the separate platform-operator flag.
 - `KT_EMAIL_DEV_TOKENS=1`: test-only switch that returns email tokens in API responses. Never enable it in a public production environment.
 - `OPENAI_API_KEY`: optional server-only OpenAI API key used by the AI-assisted A/B document comparison. `OPENAI_MODEL` optionally selects a supported model; defaults to `gpt-4o-mini`. The A/B document text and detected changes are sent to OpenAI only when the user selects the AI analysis action. Without the key, the normal deterministic comparison continues to work and the AI result explains that configuration is missing.
@@ -40,6 +41,25 @@ node scripts/restore-store.mjs C:\secure-backups\agent-2026-11-09.sqlite --apply
 ```
 
 Restore validates database integrity, foreign-key consistency, and application state before replacing the live database, then retains the previous database and SQLite sidecars beside it as a rollback copy. Do not start another app process during restore.
+
+### Scheduled backup rotation
+
+Run a verified snapshot and prune expired managed snapshots with:
+
+```powershell
+npm run backup:rotate
+```
+
+The script calls the same integrity-checked backup routine above. It keeps at most
+30 snapshots and removes snapshots older than 30 days by default. Configure
+`KT_AGENT_BACKUP_DIR`, `KT_AGENT_BACKUP_RETENTION_DAYS`, and
+`KT_AGENT_BACKUP_RETENTION_COUNT` for the deployment. Keep the backup directory
+outside the source checkout and restrict access to it. Schedule this command
+daily with the host scheduler (for example, Windows Task Scheduler); set the
+task's working directory to the project root and pass the same
+`KT_AGENT_DATA_DIR` and backup environment used by the running app. The admin
+overview reports the latest managed snapshot and file count, but cannot confirm
+that an OS scheduler is installed or that a restore will succeed.
 
 ## Email provider contract
 
