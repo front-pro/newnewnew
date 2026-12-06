@@ -428,6 +428,10 @@ export const messages: Record<string, readonly [string, string]> = {
     "Новый код отправлен на email.",
     "A new verification code was sent to your email."
   ],
+  "Email расталмаған. Растау коды төмендегі өріске енгізілді.": [
+    "Email не подтвержден. Код подтверждения вставлен в поле ниже.",
+    "Email is unverified. The verification code has been filled in below."
+  ],
   "Белсенді сессиялар": [
     "Активные сессии",
     "Active sessions"

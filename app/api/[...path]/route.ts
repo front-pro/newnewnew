@@ -41,7 +41,10 @@ async function handle(request: Request) {
       const user = store.users.find(person => person.email === email);
       if (!user) return fail("Аккаунт табылмады", 404);
       const token = newToken();
-      await withStoreLock(async () => { const latest = await readStore(); for (const [key, value] of Object.entries(latest.passwordResetTokens)) if (value.userId === user.id) delete latest.passwordResetTokens[key]; latest.passwordResetTokens[tokenHash(token)] = { userId: user.id, expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() }; latest.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: "Құпиясөзді қалпына келтіру сілтемесі жіберілді", meta: `${stamp()} · ${email}` }); await writeStore(latest); });
+      for (const [key, value] of Object.entries(store.passwordResetTokens)) if (value.userId === user.id) delete store.passwordResetTokens[key];
+      store.passwordResetTokens[tokenHash(token)] = { userId: user.id, expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString() };
+      store.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: "Құпиясөзді қалпына келтіру сілтемесі жіберілді", meta: `${stamp()} · ${email}` });
+      await writeStore(store);
       const delivered = await deliverAuthEmail(email, "Құпиясөзді қалпына келтіру", `Әкімші аккаунтыңызға құпиясөзді жаңартуды сұрады. Қалпына келтіру коды: ${token}\nКод 1 сағат жарамды.`);
       if (!delivered) return fail("Қалпына келтіру хатын жіберу мүмкін болмады. Email жеткізу баптауын тексеріңіз.", 503);
       return json({ ok: true });
@@ -188,8 +191,17 @@ async function handle(request: Request) {
           }
         }
       }
-      const id = store.nextId++, result = { id, ...comparison, isSaved: !!user, ...(aiAnalysis ? { aiAnalysis } : {}), ...(aiAnalysisError ? { aiAnalysisError } : {}) };
-      if (user) { store.analyses[String(id)] = { owner: user.email, result }; store.log.push({ owner: user.email, type: "ЖИ талдауы", tone: "blue", title: `Салыстыру #${id}`, meta: `${stamp()} · ${(result as ReturnType<typeof compare>).metrics.total} өзгеріс анықталды` }); await writeStore(store); }
+      const resultData = { ...comparison, isSaved: !!user, ...(aiAnalysis ? { aiAnalysis } : {}), ...(aiAnalysisError ? { aiAnalysisError } : {}) };
+      if (!user) return json({ id: store.nextId, ...resultData });
+      const result = await withStoreLock(async () => {
+        const latest = await readStore();
+        const id = latest.nextId++;
+        const saved = { id, ...resultData };
+        latest.analyses[String(id)] = { owner: user.email, result: saved };
+        latest.log.push({ owner: user.email, type: "ЖИ талдауы", tone: "blue", title: `Салыстыру #${id}`, meta: `${stamp()} · ${comparison.metrics.total} өзгеріс анықталды` });
+        await writeStore(latest);
+        return saved;
+      });
       return json(result);
     }
     if (path[0] === "analysis" && path[1] === "history" && method === "GET") {
@@ -392,7 +404,12 @@ async function handle(request: Request) {
     return fail("API маршрут табылмады", 404);
   } catch (error) { return apiError(error); }
 }
-const lockedHandle = (request: Request) => request.method === "GET" ? withStoreReadLock(() => handle(request)) : withStoreLock(() => handle(request));
+const lockedHandle = (request: Request) => {
+  const pathname = new URL(request.url).pathname;
+  const handlerOwnsLock = /^\/api\/(documents|approvals|workspaces)(\/|$)/.test(pathname) || (request.method === "POST" && pathname === "/api/analysis/run");
+  if (handlerOwnsLock) return handle(request);
+  return request.method === "GET" ? withStoreReadLock(() => handle(request)) : withStoreLock(() => handle(request));
+};
 export const GET = lockedHandle;
 export const POST = lockedHandle;
 export const PATCH = lockedHandle;

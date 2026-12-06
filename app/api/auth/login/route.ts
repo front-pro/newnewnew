@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, hashPassword, safeHashEqual, publicUser, readStore, tokenHash, withStoreLock, writeStore } from "../_lib";
+import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, hashPassword, safeHashEqual, publicUser, readStore, tokenHash, withStoreLock, persistSession } from "../_lib";
 
 async function post(request: Request) {
   try {
@@ -19,7 +19,7 @@ async function post(request: Request) {
     if (user.suspendedAt) return NextResponse.json({ error: "Бұл аккаунт әкімші тарапынан уақытша тоқтатылған" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
     if (user.emailVerifiedAt === null) return NextResponse.json({ error: "Кіру алдында email мекенжайын растаңыз" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
     const token = createSession(store, user, request);
-    await writeStore(store);
+    await persistSession(store, token);
     await appendAuditEvent({ actorId: user.id, action: "auth.login", resourceType: "session" });
     const response = NextResponse.json({ user: publicUser(user) });
     response.headers.set("Set-Cookie", cookieHeader(token));

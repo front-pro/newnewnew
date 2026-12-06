@@ -249,6 +249,16 @@ export async function writeStore(store: Store) {
   if (db.isTransaction) save();
   else { db.exec("BEGIN IMMEDIATE"); try { save(); db.exec("COMMIT"); } catch (error) { db.exec("ROLLBACK"); throw error; } }
 }
+export async function persistSession(store: Store, token: string) {
+  const db = await getDatabase();
+  const session = store.sessions[token];
+  if (!session) throw new Error("Session to persist was not found");
+  const userId = typeof session === "string" ? session : session.userId;
+  const expiresAt = typeof session === "string" ? new Date(Date.now() + 7 * 86400000).toISOString() : session.expiresAt;
+  const save = () => db.prepare("INSERT INTO sessions(token, user_id, expires_at, payload) VALUES(?, ?, ?, ?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, expires_at = excluded.expires_at, payload = excluded.payload").run(token, userId, expiresAt, JSON.stringify(session));
+  if (db.isTransaction) save();
+  else { db.exec("BEGIN IMMEDIATE"); try { save(); db.exec("COMMIT"); } catch (error) { db.exec("ROLLBACK"); throw error; } }
+}
 export async function consumeAuthRateLimit(request: Request, email: string, maximum: number, windowMs: number, scope = "auth") {
   const db = await getDatabase();
   const address = request.headers.get("x-real-ip") || request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";

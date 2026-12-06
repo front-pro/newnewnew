@@ -324,6 +324,20 @@ function Workspace() {
             const payload = authMode === "register" ? { name: authName, email: authEmail, password: authPassword } : authMode === "verify" ? { email: authEmail, token: authToken } : authMode === "reset-confirm" ? { email: authEmail, token: authToken, password: authPassword } : { email: authEmail, ...(authMode === "login" ? { password: authPassword } : {}) };
             const response = await fetch(`/api/auth/${endpoint}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload), signal: controller.signal, cache: "no-store" });
             const data = await response.json();
+            if (!response.ok && authMode === "login" && data.error === "Кіру алдында email мекенжайын растаңыз") {
+                setAuthMode("verify");
+                setAuthPassword("");
+                const resend = await fetch("/api/auth/verify/resend", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: authEmail }), signal: controller.signal, cache: "no-store" });
+                const verification = await resend.json();
+                if (!resend.ok) throw new Error(verification.error || tr("Қате шықты"));
+                if (verification.verificationToken) {
+                    setAuthToken(verification.verificationToken);
+                    setNotice(tr("Email расталмаған. Растау коды төмендегі өріске енгізілді."));
+                } else {
+                    setNotice(tr("Email-ға жіберілген растау кодын енгізіңіз."));
+                }
+                return;
+            }
             if (!response.ok)
                 throw new Error(data.error || tr("Қате шықты"));
             if (authMode === "register") {
@@ -368,7 +382,7 @@ function Workspace() {
             const data = await response.json();
             if (!response.ok) throw new Error(data.error || tr("Қате шықты"));
             if (data.verificationToken) setAuthToken(data.verificationToken);
-            setNotice(tr("Email-ға жаңа растау коды жіберілді."));
+            setNotice(data.verificationToken ? tr("Email расталмаған. Растау коды төмендегі өріске енгізілді.") : tr("Email-ға жаңа растау коды жіберілді."));
         } catch (error) { setNotice(error instanceof Error ? tr(error.message) : tr("Қате шықты")); }
         finally { setAuthBusy(false); }
     };
