@@ -12,7 +12,7 @@ import AdminAuditSummary from "./AdminAuditSummary";
 import AdminSettings from "./AdminSettings";
 import { editorHtmlFromText } from "../lib/editor-content";
 
-type AdminOverview = { capturedAt: string; uptimeSeconds: number; days: number; daily: AnalyticsPoint[]; roles: AdminRoleCount[]; verification: { verified: number; unverified: number }; approvalMetrics: { pending: number; completed: number; averageHours: number }; memory: { rssBytes: number; heapUsedBytes: number; heapTotalBytes: number; systemUsedBytes: number; systemTotalBytes: number }; cpu: { cores: number; loadAverage: number[] }; counts: { users: number; verifiedUsers: number; documents: number; templates: number; analyses: number; liveSessions: number }; activity: AdminActivity[] };
+type AdminOverview = { capturedAt: string; uptimeSeconds: number; days: number; daily: AnalyticsPoint[]; roles: AdminRoleCount[]; verification: { verified: number; unverified: number }; approvalMetrics: { pending: number; completed: number; averageHours: number }; memory: { rssBytes: number; heapUsedBytes: number; heapTotalBytes: number; systemUsedBytes: number; systemTotalBytes: number }; cpu: { cores: number; loadAverage: number[] }; health: { emailDeliveryConfigured: boolean; mfaEnabled: boolean; automatedBackupsEnabled: boolean; storage: string }; counts: { users: number; verifiedUsers: number; documents: number; templates: number; analyses: number; liveSessions: number }; activity: AdminActivity[] };
 type AdminDashboardData = {
   counts: { total: number; admin: number; employee: number; verified: number; unverified: number; suspended: number };
   recentAudit: { id: string; actor: string; type: string; title: string; at: string; details: string }[];
@@ -88,6 +88,8 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [auditQuery, setAuditQuery] = useState("");
   const [auditTypeFilter, setAuditTypeFilter] = useState("all");
   const [auditPeriod, setAuditPeriod] = useState("all");
+  const [auditPage, setAuditPage] = useState(1);
+  const [auditTotal, setAuditTotal] = useState(0);
   const [documentQuery, setDocumentQuery] = useState("");
   const [documentStatus, setDocumentStatus] = useState("all");
   const [documentPage, setDocumentPage] = useState(1);
@@ -101,6 +103,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   }, [profileTarget]);
   useEffect(() => { setUserPage(1); }, [query, roleFilter, statusFilter, accountFilter, sortBy]);
   useEffect(() => { setDocumentPage(1); }, [documentQuery, documentStatus]);
+  useEffect(() => { setAuditPage(1); }, [auditQuery, auditTypeFilter, auditPeriod]);
   useEffect(() => {
     if (props.sessionUser?.role !== "admin") return;
     let alive = true;
@@ -157,6 +160,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
       try {
         const params = new URLSearchParams();
         if (adminSection === "documents") { params.set("q", documentQuery); params.set("status", documentStatus); params.set("page", String(documentPage)); }
+        if (adminSection === "audit") { params.set("q", auditQuery); params.set("type", auditTypeFilter); params.set("period", auditPeriod); params.set("page", String(auditPage)); }
         const response = await fetch(`/api/admin/${adminSection}${params.size ? `?${params}` : ""}`, { cache: "no-store" });
         const data = await response.json();
         if (!response.ok) {
@@ -171,6 +175,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
         }
         if (alive) {
           if (adminSection === "documents" && data && Array.isArray(data.items)) { setRecords(current => ({ ...current, documents: data.items })); setDocumentTotal(Number(data.total) || 0); }
+          else if (adminSection === "audit" && data && Array.isArray(data.items)) { setRecords(current => ({ ...current, audit: data.items })); setAuditTotal(Number(data.total) || 0); }
           else setRecords(current => ({ ...current, [adminSection]: data }));
           setRecordsError("");
         }
@@ -178,7 +183,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     };
     void load();
     return () => { alive = false; };
-  }, [adminSection, props.sessionUser?.role, props.users, documentQuery, documentStatus, documentPage, tr]);
+  }, [adminSection, props.sessionUser?.role, props.users, documentQuery, documentStatus, documentPage, auditQuery, auditTypeFilter, auditPeriod, auditPage, tr]);
   useEffect(() => {
     if (adminSection !== "users" || props.sessionUser?.role !== "admin") return;
     void props.refreshUsers().then(() => setRecordsError("")).catch(error => setRecordsError(error instanceof Error ? error.message : tr("Пайдаланушылар тізімін жаңарту мүмкін болмады")));
@@ -303,6 +308,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
       {overview && <>
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[["Сервер uptime", formatUptime(overview.uptimeSeconds)], ["Белсенді сессиялар", overview.counts.liveSessions], ["Құжаттар", overview.counts.documents], ["Талдаулар", overview.counts.analyses], ["Үлгілер", overview.counts.templates]].map(([label, value]) => <div key={String(label)} className="rounded-xl border border-slate-200 bg-slate-50/60 p-3"><p className="text-xs text-slate-500">{tr(String(label))}</p><p className="mt-1 text-lg font-semibold">{value}</p></div>)}</div>
         <div className="grid gap-3 sm:grid-cols-3"><div className="rounded-xl border border-amber-200 bg-amber-50 p-3"><p className="text-xs text-amber-800">{tr("Күтудегі бекітулер")}</p><p className="mt-1 text-xl font-semibold">{overview.approvalMetrics.pending}</p></div><div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3"><p className="text-xs text-emerald-800">{tr("Аяқталған бекітулер")}</p><p className="mt-1 text-xl font-semibold">{overview.approvalMetrics.completed}</p></div><div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-xs text-slate-500">{tr("Орташа бекіту уақыты")}</p><p className="mt-1 text-xl font-semibold">{overview.approvalMetrics.averageHours} {tr("сағ.")}</p></div></div>
+        <div className="rounded-xl border border-slate-200 p-4"><h3 className="font-semibold">{tr("Операциялық дайындық")}</h3><div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-4"><p className="rounded-lg bg-slate-50 p-3 text-sm">{tr("Email жеткізу")}: <b>{tr(overview.health.emailDeliveryConfigured ? "Бапталған" : "Бапталмаған")}</b></p><p className="rounded-lg bg-slate-50 p-3 text-sm">{tr("Екі факторлы растау")}: <b>{tr(overview.health.mfaEnabled ? "Қосулы" : "Қолжетімсіз")}</b></p><p className="rounded-lg bg-slate-50 p-3 text-sm">{tr("Автоматты backup")}: <b>{tr(overview.health.automatedBackupsEnabled ? "Қосулы" : "Қосылмаған")}</b></p><p className="rounded-lg bg-slate-50 p-3 text-sm">{tr("Деректер қоймасы")}: <b>{overview.health.storage}</b></p></div><p className="mt-2 text-xs text-slate-500">{tr("Бұл күй көрсеткіштері конфигурацияны ғана тексереді; email жеткізуді нақты сынамайды және backup қалпына келтіруін растамайды.")}</p></div>
         <div className="grid gap-4 lg:grid-cols-2">
           <div className="rounded-xl border border-slate-200 p-4"><div className="flex items-center justify-between gap-2"><h3 className="font-semibold">{tr("Жад пайдалануы")}</h3><span className="text-xs text-slate-500">{tr("ОЖ: {p0}", { p0: formatBytes(overview.memory.systemTotalBytes) })}</span></div><div className="mt-4 space-y-4"><div><div className="mb-1 flex justify-between text-xs"><span>{tr("Сервер процесі (RSS)")}</span><b>{formatBytes(overview.memory.rssBytes)}</b></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-blue-500" style={{ width: `${Math.min(100, overview.memory.rssBytes / overview.memory.systemTotalBytes * 100)}%` }}/></div></div><div><div className="mb-1 flex justify-between text-xs"><span>{tr("JavaScript heap")}</span><b>{formatBytes(overview.memory.heapUsedBytes)} / {formatBytes(overview.memory.heapTotalBytes)}</b></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-violet-500" style={{ width: `${overview.memory.heapTotalBytes ? Math.min(100, overview.memory.heapUsedBytes / overview.memory.heapTotalBytes * 100) : 0}%` }}/></div></div><p className="text-xs text-slate-500">{tr("Жүйе бос жады")}: {formatBytes(overview.memory.systemTotalBytes - overview.memory.systemUsedBytes)} · {tr("CPU өзектері")}: {overview.cpu.cores} · {tr("load average")}: {overview.cpu.loadAverage.map(value => value.toFixed(2)).join(" / ")}</p></div></div>
           <div className="rounded-xl border border-slate-200 p-4"><div className="mb-3 flex items-center justify-between gap-2"><h3 className="font-semibold">{tr("Соңғы әрекеттер")}</h3><span className="text-xs text-slate-400">{tr("Кім не істеді")}</span></div><ul className="max-h-56 divide-y divide-slate-100 overflow-y-auto">{overview.activity.slice(0, 8).map((event, index) => <li key={`${event.actor}-${event.at}-${index}`} className="py-2.5"><p className="text-sm"><b>{event.actor}</b> · {tr(event.action)}</p><p className="mt-0.5 truncate text-xs text-slate-500">{event.title} · {event.at}</p></li>)}{!overview.activity.length && <li className="py-6 text-center text-sm text-slate-500">{tr("Әзірге әрекеттер жоқ")}</li>}</ul></div>
@@ -326,7 +332,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
       <section className={`${card} space-y-4`}><div><h2 className="text-lg font-semibold">{tr("Бекітуді тексеру")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Бекітуге жіберілген құжаттар мен қатысушылардың шешімдері.")}</p></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{tr("Құжат")}</th><th className="p-3">{tr("Жіберген")}</th><th className="p-3">{tr("Күйі")}</th><th className="p-3">{tr("Бекітушілер")}</th><th className="p-3">{tr("Күні")}</th></tr></thead><tbody className="divide-y divide-slate-100">{approvalRows.map(flow => <tr key={flow.id}><td className="p-3"><span className="block font-medium">{flow.title}</span><span className="text-xs text-slate-400">v{flow.version}</span></td><td className="p-3">{flow.owner}</td><td className="p-3">{tr(flow.status === "pending" ? "Күтуде" : flow.status === "approved" ? "Бекітілді" : flow.status === "rejected" ? "Қабылданбады" : flow.status)}</td><td className="p-3">{flow.steps.map(step => `${step.email} · ${tr(step.decision === "pending" ? "Күтуде" : step.decision === "approved" ? "Бекітті" : "Қабылдамады")}`).join(", ")}</td><td className="p-3 text-xs text-slate-500">{new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(flow.requestedAt))}</td></tr>)}</tbody></table>{!approvalRows.length && <p className="p-6 text-center text-sm text-slate-500">{tr("Бекітуге жіберілген құжаттар жоқ")}</p>}</div></section>
     </div>}
     {adminSection === "audit" && <section className={`${card} space-y-5`}>
-      <div><h2 className="text-lg font-semibold">{tr("Әкімші аудиті")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Жүйеде тіркелген соңғы әрекеттер. IP мекенжай бұл жүйеде журналға жазылмайды.")}</p></div>
+      <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-lg font-semibold">{tr("Әкімші аудиті")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Жүйеде тіркелген соңғы әрекеттер. IP мекенжай бұл жүйеде журналға жазылмайды.")}</p></div><a href={`/api/admin/audit?${new URLSearchParams({ q: auditQuery, type: auditTypeFilter, period: auditPeriod, export: "csv" })}`} className={`${button} border border-slate-200 bg-white`}>{tr("CSV экспорттау")}</a></div>
       {recordsError && <p role="alert" className="text-sm text-rose-600">{tr(recordsError)}</p>}
       <AdminAuditSummary rows={auditRows}/>
       <div className="grid gap-3 md:grid-cols-[minmax(220px,1fr)_220px_180px]">
@@ -334,8 +340,9 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
         <select aria-label={tr("Әрекет түрі") } value={auditTypeFilter} onChange={event => setAuditTypeFilter(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="all">{tr("Барлық әрекеттер")}</option>{auditTypes.map(type => <option key={type} value={type}>{tr(type)}</option>)}</select>
         <select aria-label={tr("Кезең") } value={auditPeriod} onChange={event => setAuditPeriod(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="all">{tr("Барлық кезең")}</option><option value="day">{tr("Соңғы 24 сағат")}</option><option value="week">{tr("Соңғы 7 күн")}</option><option value="month">{tr("Соңғы 30 күн")}</option></select>
       </div>
-      <div className="flex items-center justify-between text-xs text-slate-500"><span>{tr("Көрсетілген жазба")}: {visibleAuditRows.length} / {auditRows.length}</span>{(auditSearch || auditTypeFilter !== "all" || auditPeriod !== "all") && <button type="button" onClick={() => { setAuditQuery(""); setAuditTypeFilter("all"); setAuditPeriod("all"); }} className="font-semibold text-blue-600 hover:underline">{tr("Сүзгілерді тазалау")}</button>}</div>
+      <div className="flex items-center justify-between text-xs text-slate-500"><span>{tr("Көрсетілген жазба")}: {visibleAuditRows.length} / {auditTotal}</span>{(auditSearch || auditTypeFilter !== "all" || auditPeriod !== "all") && <button type="button" onClick={() => { setAuditQuery(""); setAuditTypeFilter("all"); setAuditPeriod("all"); }} className="font-semibold text-blue-600 hover:underline">{tr("Сүзгілерді тазалау")}</button>}</div>
       {visibleAuditRows.length ? <ul className="divide-y divide-slate-100">{visibleAuditRows.map(entry => <li key={String(entry.id)} className="flex flex-wrap items-start justify-between gap-3 py-3"><div><p className="text-sm font-semibold">{String(entry.actor)} <span className="font-normal text-slate-500">· {tr(String(entry.type))}</span></p><p className="mt-1 text-sm">{tr(String(entry.title))}</p><p className="mt-1 text-xs text-slate-500">{String(entry.details)}</p></div><time className="text-xs text-slate-400" dateTime={String(entry.at)}>{formatRelativeTime(String(entry.at), locale)}</time></li>)}</ul> : <p className="py-8 text-center text-sm text-slate-500">{auditRows.length ? tr("Сүзгіге сай әрекет жоқ") : tr("Әзірге тіркелген әрекет жоқ")}</p>}
+      <div className="flex items-center justify-between text-sm"><span className="text-slate-500">{tr("Бет")}: {auditPage} / {Math.max(1, Math.ceil(auditTotal / 25))}</span><div className="flex gap-2"><button disabled={auditPage <= 1} onClick={() => setAuditPage(page => page - 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-50">{tr("Алдыңғы")}</button><button disabled={auditPage >= Math.ceil(auditTotal / 25)} onClick={() => setAuditPage(page => page + 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-50">{tr("Келесі")}</button></div></div>
     </section>}
 
     {adminSection === "settings" && <AdminSettings setNotice={props.setNotice}/>}

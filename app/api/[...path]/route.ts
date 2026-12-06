@@ -123,13 +123,25 @@ async function handle(request: Request) {
         return json({ items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize });
       }
       if (path[1] === "audit" && method === "GET") {
-        const events = await readRecentAuditEvents(500);
+        const events = await readRecentAuditEvents(5000);
         const auditRows = events.map(event => {
           const actor = store.users.find(person => person.id === event.actorId);
           return { id: event.id, actor: actor?.name || actor?.email || "Жүйе", email: actor?.email || "", type: auditType(event.action), title: event.action, at: event.createdAt, details: [event.resourceType, event.resourceId].filter(Boolean).join(" · ") };
         });
-        const legacyRows = store.log.slice(-500).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, email: entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
-        return json([...auditRows, ...legacyRows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 500));
+        const legacyRows = store.log.slice(-5000).reverse().map((entry, index) => ({ id: `legacy-${entry.owner}-${entry.meta}-${index}`, actor: store.users.find(person => person.email === entry.owner)?.name || entry.owner, email: entry.owner, type: entry.type, title: entry.title, at: entry.meta.split(" · ")[0] || "", details: entry.meta.split(" · ").slice(1).join(" · ") }));
+        const params = url.searchParams, query = (params.get("q") || "").trim().toLocaleLowerCase().slice(0, 200), type = params.get("type") || "all", period = params.get("period") || "all";
+        const cutoff = period === "day" ? 86400000 : period === "week" ? 7 * 86400000 : period === "month" ? 30 * 86400000 : 0;
+        const filtered = [...auditRows, ...legacyRows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).filter(row => {
+          const at = Date.parse(row.at), age = Date.now() - at;
+          return (!query || `${row.actor} ${row.email} ${row.type} ${row.title} ${row.details}`.toLocaleLowerCase().includes(query)) && (type === "all" || row.type === type) && (!cutoff || (Number.isFinite(at) && age >= 0 && age <= cutoff));
+        }).slice(0, 5000);
+        if (params.get("export") === "csv") {
+          const escape = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+          const csv = ["id,actor,email,type,title,at,details", ...filtered.map(row => [row.id, row.actor, row.email, row.type, row.title, row.at, row.details].map(escape).join(","))].join("\r\n");
+          return new Response(`\uFEFF${csv}`, { headers: { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="admin-audit.csv"', "Cache-Control": "private, no-store" } });
+        }
+        const page = Math.max(1, Math.min(200, Number(params.get("page")) || 1)), pageSize = 25;
+        return json({ items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize });
       }
       return fail("API маршруты табылмады", 404);
     }
@@ -180,7 +192,7 @@ async function handle(request: Request) {
         capturedAt: new Date(now).toISOString(), uptimeSeconds: Math.floor(process.uptime()),
         memory: { rssBytes: memory.rss, heapUsedBytes: memory.heapUsed, heapTotalBytes: memory.heapTotal, systemUsedBytes: totalMemory - freeMemory, systemTotalBytes: totalMemory },
         cpu: { cores: os.cpus().length, loadAverage: os.loadavg() },
-        days, daily, roles, approvalMetrics, verification: { verified: store.users.filter(person => !!person.emailVerifiedAt).length, unverified: store.users.filter(person => !person.emailVerifiedAt).length },
+        days, daily, roles, approvalMetrics, health: { emailDeliveryConfigured: !!process.env.KT_EMAIL_DELIVERY_URL && !!process.env.KT_EMAIL_DELIVERY_TOKEN, mfaEnabled: false, automatedBackupsEnabled: false, storage: "SQLite · бір сервер" }, verification: { verified: store.users.filter(person => !!person.emailVerifiedAt).length, unverified: store.users.filter(person => !person.emailVerifiedAt).length },
         counts: { users: store.users.length, verifiedUsers: store.users.filter(person => !!person.emailVerifiedAt).length, documents: store.documents.length, templates: store.templates.length, analyses: Object.keys(store.analyses).length, liveSessions },
         activity: activity.slice(0, 500),
       });
