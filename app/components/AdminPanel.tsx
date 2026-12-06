@@ -88,6 +88,10 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [auditQuery, setAuditQuery] = useState("");
   const [auditTypeFilter, setAuditTypeFilter] = useState("all");
   const [auditPeriod, setAuditPeriod] = useState("all");
+  const [documentQuery, setDocumentQuery] = useState("");
+  const [documentStatus, setDocumentStatus] = useState("all");
+  const [documentPage, setDocumentPage] = useState(1);
+  const [documentTotal, setDocumentTotal] = useState(0);
   useEffect(() => {
     if (!profileTarget) return;
     profileCloseRef.current?.focus();
@@ -96,6 +100,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [profileTarget]);
   useEffect(() => { setUserPage(1); }, [query, roleFilter, statusFilter, accountFilter, sortBy]);
+  useEffect(() => { setDocumentPage(1); }, [documentQuery, documentStatus]);
   useEffect(() => {
     if (props.sessionUser?.role !== "admin") return;
     let alive = true;
@@ -150,7 +155,9 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     let alive = true;
     const load = async () => {
       try {
-        const response = await fetch(`/api/admin/${adminSection}`, { cache: "no-store" });
+        const params = new URLSearchParams();
+        if (adminSection === "documents") { params.set("q", documentQuery); params.set("status", documentStatus); params.set("page", String(documentPage)); }
+        const response = await fetch(`/api/admin/${adminSection}${params.size ? `?${params}` : ""}`, { cache: "no-store" });
         const data = await response.json();
         if (!response.ok) {
           // Keep the admin registry useful for local sessions whose metadata
@@ -162,12 +169,16 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
           }
           throw new Error(data.error || tr("Деректерді алу мүмкін болмады"));
         }
-        if (alive) { setRecords(current => ({ ...current, [adminSection]: data })); setRecordsError(""); }
+        if (alive) {
+          if (adminSection === "documents" && data && Array.isArray(data.items)) { setRecords(current => ({ ...current, documents: data.items })); setDocumentTotal(Number(data.total) || 0); }
+          else setRecords(current => ({ ...current, [adminSection]: data }));
+          setRecordsError("");
+        }
       } catch (error) { if (alive) setRecordsError(error instanceof Error ? error.message : tr("Деректерді алу мүмкін болмады")); }
     };
     void load();
     return () => { alive = false; };
-  }, [adminSection, props.sessionUser?.role, props.users, tr]);
+  }, [adminSection, props.sessionUser?.role, props.users, documentQuery, documentStatus, documentPage, tr]);
   useEffect(() => {
     if (adminSection !== "users" || props.sessionUser?.role !== "admin") return;
     void props.refreshUsers().then(() => setRecordsError("")).catch(error => setRecordsError(error instanceof Error ? error.message : tr("Пайдаланушылар тізімін жаңарту мүмкін болмады")));
@@ -304,7 +315,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
 
     {adminSection === "roles" && <section className={`${card} space-y-5`}><div><h2 className="text-lg font-semibold">{tr("Рөлдер және бөлімдерге қолжетімділік")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Құқықтарды пайдаланушы тізіміндегі қолжетімділік басқармасы арқылы өзгертіңіз.")}</p></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[720px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{tr("Рөл")}</th>{accessModules.map(module => <th key={module} className="p-3">{tr(moduleMeta[module].label)}</th>)}</tr></thead><tbody className="divide-y divide-slate-100">{(["admin", "employee", "user"] as const).map(role => <tr key={role}><th className="p-3 font-semibold">{tr(roleKey(role))}</th>{accessModules.map(module => <td key={module} className="p-3"><span aria-label={tr(props.users.some(user => user.role === role && (user.role === "admin" || (user.permissions || accessModules).includes(module))) ? "Қолжетімді" : "Шектеулі")} className={`inline-flex size-6 items-center justify-center rounded-full ${role === "admin" || props.users.some(user => user.role === role && (user.permissions || accessModules).includes(module)) ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-400"}`}>{role === "admin" || props.users.some(user => user.role === role && (user.permissions || accessModules).includes(module)) ? "✓" : "—"}</span></td>)}</tr>)}</tbody></table></div><button onClick={() => setAdminSection("users")} className={`${button} bg-blue-600 text-white`}>{tr("Пайдаланушы құқықтарын басқару")}</button></section>}
 
-    {adminSection === "documents" && <section className={`${card} space-y-4`}><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">{tr("Құжаттар тізілімі")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Әкімшіге қолжетімді метадеректер. Құжат мәтіні бұл тізімде берілмейді.")}</p></div><span className="text-sm text-slate-500">{records.documents?.length || 0} {tr("құжат")}</span></div>{recordsError && <p role="alert" className="text-sm text-rose-600">{tr(recordsError)}</p>}<div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{tr("Құжат атауы")}</th><th className="p-3">{tr("Иесі")}</th><th className="p-3">{tr("Күйі")}</th><th className="p-3">{tr("Нұсқалар")}</th><th className="p-3">{tr("Жаңартылды")}</th></tr></thead><tbody className="divide-y divide-slate-100">{records.documents?.map(doc => <tr key={String(doc.id)}><td className="max-w-64 truncate p-3 font-medium">{String(doc.title)}</td><td className="p-3">{String(doc.owner)}</td><td className="p-3"><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">{tr(String(doc.status) === "review" ? "Тексеруде" : "Сақталған")}</span></td><td className="p-3">{String(doc.versions)}</td><td className="p-3 text-slate-500">{String(doc.updatedAt || "—")}</td></tr>)}</tbody></table>{!records.documents?.length && !recordsError && <p className="p-8 text-center text-sm text-slate-500">{tr("Құжаттар табылмады")}</p>}</div></section>}
+    {adminSection === "documents" && <section className={`${card} space-y-4`}><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">{tr("Құжаттар тізілімі")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Әкімшіге қолжетімді метадеректер. Құжат мәтіні бұл тізімде берілмейді.")}</p></div><span className="text-sm text-slate-500">{documentTotal} {tr("құжат")}</span></div>{recordsError && <p role="alert" className="text-sm text-rose-600">{tr(recordsError)}</p>}<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_220px]"><input type="search" aria-label={tr("Құжаттарды іздеу")} placeholder={tr("Атауы немесе иесі бойынша іздеу")} value={documentQuery} onChange={event => setDocumentQuery(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none focus:border-blue-400"/><select aria-label={tr("Құжат күйі")} value={documentStatus} onChange={event => setDocumentStatus(event.target.value)} className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm"><option value="all">{tr("Барлық күйлер")}</option><option value="stored">{tr("Сақталған")}</option><option value="review">{tr("Тексеруде")}</option></select></div><div className="overflow-x-auto rounded-xl border border-slate-200"><table className="w-full min-w-[680px] text-left text-sm"><thead className="bg-slate-50 text-xs text-slate-500"><tr><th className="p-3">{tr("Құжат атауы")}</th><th className="p-3">{tr("Иесі")}</th><th className="p-3">{tr("Күйі")}</th><th className="p-3">{tr("Нұсқалар")}</th><th className="p-3">{tr("Жаңартылды")}</th></tr></thead><tbody className="divide-y divide-slate-100">{records.documents?.map(doc => <tr key={String(doc.id)}><td className="max-w-64 truncate p-3 font-medium">{String(doc.title)}</td><td className="p-3">{String(doc.owner)}</td><td className="p-3"><span className="rounded-full bg-blue-50 px-2.5 py-1 text-xs font-medium text-blue-700">{tr(String(doc.status) === "review" ? "Тексеруде" : "Сақталған")}</span></td><td className="p-3">{String(doc.versions)}</td><td className="p-3 text-slate-500">{String(doc.updatedAt || "—")}</td></tr>)}</tbody></table>{!records.documents?.length && !recordsError && <p className="p-8 text-center text-sm text-slate-500">{tr("Құжаттар табылмады")}</p>}</div><div className="flex items-center justify-between text-sm"><span className="text-slate-500">{tr("Бет")}: {documentPage} / {Math.max(1, Math.ceil(documentTotal / 25))}</span><div className="flex gap-2"><button disabled={documentPage <= 1} onClick={() => setDocumentPage(page => page - 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-50">{tr("Алдыңғы")}</button><button disabled={documentPage >= Math.ceil(documentTotal / 25)} onClick={() => setDocumentPage(page => page + 1)} className="rounded-lg border border-slate-200 px-3 py-2 disabled:opacity-50">{tr("Келесі")}</button></div></div></section>}
 
     {adminSection === "workflows" && <div className="space-y-5">
       <section className={`${card} space-y-4`}><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">{tr("Үлгілерді басқару")}</h2><p className="mt-1 text-sm text-slate-500">{tr("Үлгілерді іздеп, алдын ала көріңіз, өңдеңіз немесе көшірмесін жасаңыз.")}</p></div><button type="button" onClick={() => props.beginTemplateDesign()} className={`${button} gap-2 bg-blue-600 text-white`}>＋ {tr("Жаңа үлгі қосу")}</button></div>

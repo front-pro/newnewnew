@@ -31,6 +31,30 @@ const accessible = (user: Awaited<ReturnType<typeof currentUser>>, template: Tem
 const apiError = (e: unknown) => e instanceof SyntaxError ? fail("JSON сұрауының форматы қате", 400) : fail("Сервер қатесі", 500);
 const auditType = (action: string) => action.startsWith("document.") ? "Құжат" : action.startsWith("analysis.") ? "Талдау" : action.startsWith("template.") ? "Үлгі" : action.startsWith("workspace.") || action.startsWith("membership.") ? "Компания" : action.startsWith("approval.") ? "Бекіту" : action.startsWith("admin.") ? "Әкімші аудиті" : action.startsWith("auth.") ? "Аккаунт" : "Жүйе";
 const auditKind = (action: string) => action.startsWith("document.") ? "documents" : action.startsWith("analysis.") ? "analyses" : action.startsWith("template.") ? "templates" : action.startsWith("workspace.") || action.startsWith("membership.") ? "companies" : "other";
+const adminSettingRules: Record<string, Record<string, { type: "string" | "number" | "boolean"; min?: number; max?: number; values?: string[] }>> = {
+  general: { name: { type: "string" }, timezone: { type: "string", values: ["Asia/Almaty", "Asia/Qyzylorda", "Asia/Aqtobe", "UTC"] }, language: { type: "string", values: ["kk", "ru", "en"] }, dateFormat: { type: "string", values: ["dd.MM.yyyy", "MM/dd/yyyy", "yyyy-MM-dd"] } },
+  appearance: { theme: { type: "string", values: ["system", "light", "dark"] }, accent: { type: "string" }, density: { type: "string", values: ["comfortable", "compact"] }, fontSize: { type: "number", min: 12, max: 22 }, reducedMotion: { type: "boolean" } },
+  security: { twoFactor: { type: "boolean" }, minPasswordLength: { type: "number", min: 8, max: 128 }, sessionHours: { type: "number", min: 1, max: 720 }, loginLimit: { type: "number", min: 3, max: 20 } },
+  documents: { maxFileMb: { type: "number", min: 1, max: 500 }, formats: { type: "string" }, ocrLanguages: { type: "string" }, autoCategorize: { type: "boolean" }, duplicateDetection: { type: "boolean" }, retentionDays: { type: "number", min: 1, max: 36500 } },
+  storage: { quotaGb: { type: "number", min: 1, max: 100000 }, provider: { type: "string", values: ["local", "S3", "MinIO"] }, backups: { type: "string", values: ["Күн сайын", "Апта сайын", "Ай сайын"] } },
+  notifications: { email: { type: "boolean" }, push: { type: "boolean" }, quietHours: { type: "string" } },
+  integrations: { ncalayer: { type: "boolean" }, smtp: { type: "boolean" }, erp: { type: "boolean" } },
+  license: { plan: { type: "string" }, userLimit: { type: "number", min: 1, max: 100000 } },
+  data: { exportEnabled: { type: "boolean" }, retentionDays: { type: "number", min: 1, max: 36500 }, privacyNotice: { type: "boolean" } },
+};
+function validAdminSetting(section: string, value: unknown): value is Record<string, string | number | boolean> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const rules = adminSettingRules[section];
+  const entries = Object.entries(value as Record<string, unknown>);
+  return !!rules && entries.length > 0 && entries.every(([key, item]) => {
+    const rule = rules[key];
+    if (!rule) return false;
+    if (rule.type === "string" && (typeof item !== "string" || item.length > 500 || (rule.values && !rule.values.includes(item)))) return false;
+    if (rule.type === "number" && (typeof item !== "number" || !Number.isFinite(item) || item < (rule.min ?? -Infinity) || item > (rule.max ?? Infinity))) return false;
+    if (rule.type === "boolean" && typeof item !== "boolean") return false;
+    return true;
+  });
+}
 async function handle(request: Request) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent), method = request.method;
@@ -84,15 +108,20 @@ async function handle(request: Request) {
       if (path[1] === "settings" && method === "PATCH") {
         const body = await request.json();
         if (!body || typeof body !== "object" || Array.isArray(body) || !body.settings || typeof body.settings !== "object" || Array.isArray(body.settings)) return fail("Баптаулар нысаны қате");
-        const allowed = new Set(["general", "appearance", "security", "documents", "storage", "notifications", "integrations", "license", "data"]);
         const entries = Object.entries(body.settings as Record<string, unknown>);
-        if (entries.some(([key, value]) => !allowed.has(key) || !value || typeof value !== "object" || Array.isArray(value) || JSON.stringify(value).length > 12000)) return fail("Баптау бөлімі жарамсыз");
+        if (entries.length > 1 || entries.some(([key, value]) => !validAdminSetting(key, value))) return fail("Баптау бөлімі немесе мәні жарамсыз");
         store.adminSettings = { ...(store.adminSettings || {}), ...Object.fromEntries(entries) };
         store.log.push({ owner: admin.email, type: "Әкімші аудиті", tone: "blue", title: "Жүйе баптаулары жаңартылды", meta: `${stamp()} · ${entries.map(([key]) => key).join(", ")}` });
         await writeStore(store);
         return json(store.adminSettings);
       }
-      if (path[1] === "documents" && method === "GET") return json(store.documents.filter(document => !document.deletedAt).map(document => ({ id: document.id, title: document.title, owner: store.users.find(person => person.email === document.owner)?.name || document.owner, ownerEmail: document.owner, source: document.source, createdAt: document.createdAt, updatedAt: document.updatedAt, versions: document.versions.length, status: store.approvals.some(flow => flow.documentId === document.id && flow.status === "pending") ? "review" : "stored" })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+      if (path[1] === "documents" && method === "GET") {
+        const params = url.searchParams, page = Math.max(1, Math.min(100000, Number(params.get("page")) || 1)), pageSize = 25;
+        const query = (params.get("q") || "").trim().toLocaleLowerCase().slice(0, 200), status = params.get("status") || "all";
+        const rows = store.documents.filter(document => !document.deletedAt).map(document => ({ id: document.id, title: document.title, owner: store.users.find(person => person.email === document.owner)?.name || document.owner, ownerEmail: document.owner, source: document.source, createdAt: document.createdAt, updatedAt: document.updatedAt, versions: document.versions.length, status: store.approvals.some(flow => flow.documentId === document.id && flow.status === "pending") ? "review" : "stored" })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+        const filtered = rows.filter(row => (!query || `${row.title} ${row.owner} ${row.ownerEmail}`.toLocaleLowerCase().includes(query)) && (status === "all" || row.status === status));
+        return json({ items: filtered.slice((page - 1) * pageSize, page * pageSize), total: filtered.length, page, pageSize });
+      }
       if (path[1] === "audit" && method === "GET") {
         const events = await readRecentAuditEvents(500);
         const auditRows = events.map(event => {
