@@ -22,7 +22,7 @@ export default function CompanyWorkspacePage({ props }: { props: WorkspaceProps 
   const { tr } = useLanguage();
   const company = props.workspaces.find(item => item.id === props.activeWorkspaceId);
   const [module, setModule] = useState<Module>(() => "overview");
-  const [panelOpen, setPanelOpen] = useState(true);
+  const [panelOpen, setPanelOpen] = useState(false);
   const [panelWidth, setPanelWidth] = useState(248);
   const [panelSide, setPanelSide] = useState<PanelSide>("left");
   const resizing = useRef(false);
