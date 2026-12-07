@@ -52,6 +52,9 @@ export default function CompanyOverview({ workspaceId, companyName, props, onNav
     .sort((a, b) => (a.dueDate || "").localeCompare(b.dueDate || "")), [documents]);
   const recentDocuments = useMemo(() => [...documents].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 5), [documents]);
   const totalVersions = documents.reduce((total, document) => total + document.versionCount, 0);
+  const obligations = documents.flatMap(document => document.obligations || []);
+  const completedObligations = obligations.filter(item => item.status === "done").length;
+  const workProgress = obligations.length ? Math.round(completedObligations / obligations.length * 100) : 0;
   const date = (value?: string) => value ? new Intl.DateTimeFormat(locale, { dateStyle: "medium" }).format(new Date(`${value.slice(0, 10)}T12:00:00`)) : tr("Күні белгісіз");
 
   async function openDocument(id: string) {
@@ -87,6 +90,8 @@ export default function CompanyOverview({ workspaceId, companyName, props, onNav
           <span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon name={String(icon) as "file" | "history" | "check" | "shield"}/></span>
         </div>)}
       </section>
+
+      <section className={`${card} space-y-3`} aria-label={tr("Команданың жұмыс барысы")}><div className="flex items-center justify-between gap-3"><div><h2 className="font-semibold">{tr("Команданың жұмыс барысы")}</h2><p className="mt-1 text-xs text-slate-500">{tr("Құжаттардағы тапсырмалардың орындалуы")}</p></div><strong className="text-2xl tabular-nums text-blue-700">{workProgress}%</strong></div><div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-gradient-to-r from-blue-600 to-violet-500 transition-[width] duration-500" style={{ width: `${workProgress}%` }}/></div><p className="text-xs text-slate-500">{tr("{p0} / {p1} тапсырма орындалды", { p0: completedObligations, p1: obligations.length })}</p></section>
 
       <section className="grid gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,.8fr)]">
         <div className={card}>
