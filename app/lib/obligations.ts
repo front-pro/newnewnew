@@ -9,6 +9,7 @@ export type ContractObligation = {
   responsible: string;
   excerpt: string;
   createdAt: string;
+  status?: "open" | "done";
 };
 export type ObligationSuggestion = Omit<ContractObligation, "id" | "createdAt">;
 

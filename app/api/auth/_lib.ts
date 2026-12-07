@@ -13,13 +13,13 @@ export type Workspace = { id: string; name: string; ownerId: string; createdAt: 
 export type WorkspaceMembership = { workspaceId: string; userId: string; role: WorkspaceRole; joinedAt: string };
 export type WorkspaceInvitation = { id: string; workspaceId: string; email: string; role: WorkspaceRole; tokenHash: string; expiresAt: string; invitedBy: string };
 export type WorkspaceGroup = { id: string; workspaceId: string; name: string; description: string; createdAt: string; members: string[] };
-export type Template = { id: number; title: string; desc: string; access: "public" | "employee"; owner: string; body: string; category?: "document" | "table"; design?: { theme: "classic" | "modern" | "minimal"; accent: string } };
+export type Template = { id: number; title: string; desc: string; access: "public" | "employee"; owner: string; body: string; workspaceId?: string; category?: "document" | "table"; design?: { theme: "classic" | "modern" | "minimal"; accent: string } };
 export type ApprovalStep = { approverId: string; email: string; decision: "pending" | "approved" | "rejected"; decidedAt?: string; reason?: string };
 export type ApprovalFlow = { id: string; documentId: string; workspaceId?: string; requestedBy: string; requestedAt: string; version: number; status: "pending" | "approved" | "rejected" | "stale" | "superseded"; steps: ApprovalStep[] };
 export type AuditEventInput = { workspaceId?: string | null; actorId: string | null; action: string; resourceType: string; resourceId?: string | null; metadata?: Record<string, string | number | boolean | null> };
 export type AuditEventRecord = { id: string; workspaceId: string | null; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string; metadata: Record<string, string | number | boolean | null> };
 type LegacyDocument = { id: string; title: string; text: string; updatedAt: string; version: number };
-export type HistoryLogEntry = { owner: string; type: string; tone: string; title: string; meta: string; documentId?: string };
+export type HistoryLogEntry = { owner: string; type: string; tone: string; title: string; meta: string; documentId?: string; notification?: { read: boolean; kind: "mention" | "comment" | "share" | "approval" | "task" } };
 export type HistoryTrashEntry = HistoryLogEntry & { trashedAt: string };
 export type Store = {
   users: User[]; sessions: Record<string, SessionRecord>; verificationTokens: Record<string, { userId: string; expiresAt: string }>; passwordResetTokens: Record<string, { userId: string; expiresAt: string }>; approvals: ApprovalFlow[]; workspaces: Workspace[]; memberships: WorkspaceMembership[]; invitations: WorkspaceInvitation[]; groups: WorkspaceGroup[]; templates: Template[]; analyses: Record<string, { owner: string; result: Record<string, unknown> }>;

@@ -417,7 +417,7 @@ function Workspace() {
     const createTemplate = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
         try {
-            const response = await fetch(templateEditingId ? `/api/templates/${templateEditingId}` : "/api/templates", { method: templateEditingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: templateTitle, desc: templateDesc, body: templateBody, access: templateAccess, category: templateCategory, design: templateDesign }) });
+            const response = await fetch(templateEditingId ? `/api/templates/${templateEditingId}` : "/api/templates", { method: templateEditingId ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: templateTitle, desc: templateDesc, body: templateBody, access: templateAccess, category: templateCategory, design: templateDesign, workspaceId: tab === "company" ? activeWorkspaceId : undefined }) });
             const data = await response.json();
             if (!response.ok)
                 throw new Error(data.error);

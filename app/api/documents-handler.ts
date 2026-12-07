@@ -105,10 +105,21 @@ export async function handleDocuments(request: Request, path: string[], store: S
     await appendAuditEvent({ workspaceId: document.workspaceId, actorId: user.id, action: "document.deadline_update", resourceType: "document", resourceId: document.id, metadata: { dueDate: document.dueDate || null } });
     return json({ ...summarizeDocument(document, user.id), permission: permission(document) });
   }
-  if (path.length === 2 && path[1] === "obligations" && (method === "GET" || method === "POST")) {
+  if (path.length === 2 && path[1] === "obligations" && (method === "GET" || method === "POST" || method === "PATCH")) {
     const document = owned.find(item => item.id === path[0]);
     if (!document) return fail("Құжат табылмады", 404);
     if (method === "GET") return json({ items: document.obligations || [], suggestions: extractObligationSuggestions(document.versions.at(-1)?.text || "") });
+    if (method === "PATCH") {
+      if (!canEdit(document)) return fail("Тапсырманы өзгертуге рұқсат жоқ", 403);
+      let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
+      const item = document.obligations?.find(value => value.id === body?.id);
+      if (!item || !["open", "done"].includes(body?.status)) return fail("Тапсырма немесе күй табылмады", 404);
+      item.status = body.status;
+      if (typeof body.responsible === "string") item.responsible = body.responsible.trim().slice(0, 100);
+      if (item.responsible.includes("@")) { const assignee = store.users.find(value => value.email.toLowerCase() === item.responsible.toLowerCase()); if (assignee && assignee.id !== user.id) store.log.push({ owner: assignee.email, type: "Хабарландыру", tone: "blue", title: body.status === "done" ? "Тапсырма орындалды" : "Тапсырма қайта ашылды", meta: `${document.title} · ${item.title}`, documentId: document.id, notification: { read: false, kind: "task" } }); }
+      await writeStore(store);
+      return json({ items: document.obligations });
+    }
     if (!canEdit(document)) return fail("Міндеттеме қосуға рұқсат жоқ", 403);
     let body;
     try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
@@ -142,6 +153,7 @@ export async function handleDocuments(request: Request, path: string[], store: S
     });
     const flow: ApprovalFlow = { id: randomUUID(), documentId: document.id, workspaceId: document.workspaceId, requestedBy: user.id, requestedAt: new Date().toISOString(), version: document.versions.at(-1)!.version, status: "pending", steps: approvers.map(approver => ({ approverId: approver!.id, email: approver!.email, decision: "pending" })) };
     store.approvals.push(flow); document.approvalId = flow.id;
+    for (const approver of approvers) store.log.push({ owner: approver!.email, type: "Хабарландыру", tone: "amber", title: "Құжатты бекіту сұралды", meta: `${document.title} · v${flow.version}`, documentId: document.id, notification: { read: false, kind: "approval" } });
     await writeStore(store);
     await appendAuditEvent({ workspaceId: document.workspaceId, actorId: user.id, action: "approval.request", resourceType: "approval", resourceId: flow.id, metadata: { documentId: document.id, version: flow.version, approvers: flow.steps.length } });
     return json(flow, 201);
@@ -191,6 +203,15 @@ export async function handleDocuments(request: Request, path: string[], store: S
     if (clause && (!/^\d+(?:\.\d+)*$/.test(clause) || clause.length > 40 || !version || !version.text.split(/\r?\n/).some(line => line.trim().match(/^(\d+(?:\.\d+)*)\.?\s/)?.[1] === clause))) return fail("Тармақ нөмірі немесе нұсқа табылмады");
     const comment = { ...(clause ? { clause, version: version!.version } : {}), id: randomUUID(), author: user.email, text, createdAt: new Date().toISOString() };
     document.comments = [...(document.comments || []), comment];
+    const recipients = new Set<string>();
+    const mentions = [...text.matchAll(/@([\w.+-]+@[\w.-]+\.[A-Za-z]{2,})/g)].map(match => match[1].toLowerCase());
+    for (const email of mentions) {
+      const target = store.users.find(item => item.email.toLowerCase() === email);
+      const allowed = !!target && (document.workspaceId ? store.memberships.some(item => item.workspaceId === document.workspaceId && item.userId === target.id) : document.owner === email || document.shares?.some(item => item.email === email));
+      if (allowed && email !== user.email.toLowerCase()) recipients.add(email);
+    }
+    if (document.owner !== user.email) recipients.add(document.owner);
+    for (const email of recipients) store.log.push({ owner: email, type: "Хабарландыру", tone: "blue", title: mentions.includes(email) ? "Сіз пікірде аталды" : "Құжатқа пікір қалдырылды", meta: `${document.title} · ${text.slice(0, 180)}`, documentId: document.id, notification: { read: false, kind: mentions.includes(email) ? "mention" : "comment" } });
     await writeStore(store);
     await appendAuditEvent({ workspaceId: document.workspaceId, actorId: user.id, action: "document.comment", resourceType: "document", resourceId: document.id, metadata: { commentId: comment.id } });
     return json(comment, 201);
@@ -231,6 +252,7 @@ export async function handleDocuments(request: Request, path: string[], store: S
     }
     document.shares = (document.shares || []).filter(item => item.email !== email);
     document.shares.push({ email, permission: access });
+    store.log.push({ owner: email, type: "Хабарландыру", tone: "blue", title: "Сізбен құжат бөлісілді", meta: `${document.title} · ${access}`, documentId: document.id, notification: { read: false, kind: "share" } });
     await writeStore(store);
     await appendAuditEvent({ workspaceId: document.workspaceId, actorId: user.id, action: "document.share", resourceType: "document", resourceId: document.id, metadata: { email, permission: access } });
     return json(document.shares, 201);
@@ -282,7 +304,7 @@ export async function handleDocuments(request: Request, path: string[], store: S
       if (!terms.length) return true;
       const latest = document.versions.at(-1);
       const organization = document.organization?.[user.id];
-      const searchable = [document.title, editorHtmlToText(latest?.text || ""), organization?.folder || "", ...(organization?.tags || [])].join("\n").toLocaleLowerCase();
+      const searchable = [document.title, editorHtmlToText(latest?.text || ""), organization?.folder || "", ...(organization?.tags || []), ...(document.comments || []).map(comment => comment.text)].join("\n").toLocaleLowerCase();
       return terms.every(term => searchable.includes(term));
     });
     return json(matching.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).map(document => ({ ...summarizeDocument(document, user.id), permission: permission(document) })));

@@ -4,7 +4,7 @@ import nodePath from "node:path";
 import { readdir, stat } from "node:fs/promises";
 import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, deliverAuthEmail, getSessionToken, newToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, tokenHash, withRoleDefaults, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
-import type { Template, User } from "../auth/_lib";
+import type { Store, Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
 import { handleWorkspaceRequest } from "../workspaces-handler";
 import { accessModules, canAccessModule, effectivePermissions } from "../../lib/access-control";
@@ -29,7 +29,7 @@ function compare(aText: string, bText: string) {
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 const fail = (message: string, status = 400) => json({ error: message }, status);
 const sameHistoryEntry = (row: { type: string; title: string; meta: string; documentId?: string }, body: Record<string, unknown>) => row.type === body.type && row.title === body.title && row.meta === body.meta && (row.documentId || "") === (typeof body.documentId === "string" ? body.documentId : "");
-const accessible = (user: Awaited<ReturnType<typeof currentUser>>, template: Template) => template.access === "public" || user?.role === "employee" || user?.role === "admin";
+const accessible = (user: Awaited<ReturnType<typeof currentUser>>, template: Template, store?: Store) => !!user && (!template.workspaceId ? template.access === "public" || user.role === "employee" || user.role === "admin" : !!store?.memberships.some(item => item.workspaceId === template.workspaceId && item.userId === user.id));
 const apiError = (e: unknown) => e instanceof SyntaxError ? fail("JSON сұрауының форматы қате", 400) : fail("Сервер қатесі", 500);
 const auditType = (action: string) => action.startsWith("document.") ? "Құжат" : action.startsWith("analysis.") ? "Талдау" : action.startsWith("template.") ? "Үлгі" : action.startsWith("workspace.") || action.startsWith("membership.") ? "Компания" : action.startsWith("approval.") ? "Бекіту" : action.startsWith("admin.") ? "Әкімші аудиті" : action.startsWith("auth.") ? "Аккаунт" : "Жүйе";
 const auditKind = (action: string) => action.startsWith("document.") ? "documents" : action.startsWith("analysis.") ? "analyses" : action.startsWith("template.") ? "templates" : action.startsWith("workspace.") || action.startsWith("membership.") ? "companies" : "other";
@@ -240,6 +240,16 @@ async function handle(request: Request) {
       return await handleWorkspaceRequest(request, path.slice(1));
     }
     const store = await readStore(), user = await currentUser(request, store), role = user?.role || "guest";
+    if (path[0] === "notifications") {
+      if (!user) return fail("Жүйеге кіріңіз", 401);
+      const rows = store.log.filter(item => item.owner === user.email && item.notification).slice(-50).reverse();
+      if (method === "GET") return json(rows);
+      if (method === "PATCH") {
+        for (const item of rows) if (item.notification) item.notification.read = true;
+        await writeStore(store);
+        return json({ ok: true });
+      }
+    }
     if (path[0] === "analysis" && path[1] === "run" && method === "POST") {
       if (user && !canAccessModule(user, "compare")) return fail("Салыстыру бөліміне қол жеткізуге рұқсат жоқ", 403);
       const body = await request.json(); if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Сұрау объект болуы керек");
@@ -314,40 +324,44 @@ async function handle(request: Request) {
     if (path[0] === "templates" && method === "GET" && path.length === 1) {
       if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
-      return json(store.templates.map(t => accessible(user, t) ? t : { id: t.id, title: t.title, desc: t.desc, access: t.access, owner: t.owner, category: t.category, design: t.design, locked: true }));
+      return json(store.templates.filter(t => !t.workspaceId || accessible(user, t, store)).map(t => accessible(user, t, store) ? t : { id: t.id, title: t.title, desc: t.desc, access: t.access, owner: t.owner, category: t.category, design: t.design, locked: true }));
     }
     if (path[0] === "templates" && path[1] && path.length === 2 && method === "GET") {
       if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(t => t.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
-      if (!accessible(user, template)) return fail("Бұл үлгі тек қызметкерлерге қолжетімді", 403); return json(template);
+      if (!accessible(user, template, store)) return fail("Бұл үлгі тек компания мүшелеріне қолжетімді", 403); return json(template);
     }
     if (path[0] === "templates" && path[1] && path[2] === "use" && method === "POST") {
       if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates") || !canAccessModule(user, "editor")) return fail("Үлгіні қолдануға рұқсат жоқ", 403);
       const template = store.templates.find(t => t.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
-      if (!accessible(user, template)) return fail("Бұл үлгі тек қызметкерлерге қолжетімді", 403);
+      if (!accessible(user, template, store)) return fail("Бұл үлгі тек компания мүшелеріне қолжетімді", 403);
       store.log.push({ owner: user.email, type: "Үлгі", tone: "violet", title: template.title, meta: `${stamp()} · редакторда ашылды` }); await writeStore(store); return json(template);
     }
     if (path[0] === "templates" && method === "POST" && path.length === 1) {
-      if (!user || !["employee", "admin"].includes(role)) return fail("Үлгі қосуға рұқсат жоқ", user ? 403 : 401);
+      if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const body = await request.json(); if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Сұрау объект болуы керек");
+      const workspaceId = typeof body.workspaceId === "string" ? body.workspaceId : undefined;
+      if (workspaceId && !store.memberships.some(item => item.workspaceId === workspaceId && item.userId === user.id)) return fail("Компания үлгісін тек компания мүшесі жасай алады", 403);
+      if (!workspaceId && !["employee", "admin"].includes(role)) return fail("Жеке үлгі қосуға қызметкер рұқсаты қажет", 403);
       const title = String(body.title || "").trim(), desc = String(body.desc || "").trim(), text = String(body.body || ""), access = body.access === "employee" ? "employee" : "public";
       if (title.length < 3 || title.length > 160) return fail("Атауы 3–160 таңба болуы керек"); if (desc.length > 1000) return fail("Сипаттама тым ұзын"); if (!text.trim()) return fail("Үлгі мәтіні бос"); if (text.length > 200000) return fail("Үлгі мәтіні тым үлкен", 413);
       const designBody = body.design && typeof body.design === "object" ? body.design as Record<string, unknown> : {};
       const theme = ["classic", "modern", "minimal"].includes(String(designBody.theme)) ? designBody.theme as "classic" | "modern" | "minimal" : "classic";
       const accent = /^#[0-9a-fA-F]{6}$/.test(String(designBody.accent || "")) ? String(designBody.accent) : "#2563eb";
       const category = body.category === "table" || (!body.category && /<table\b/i.test(text)) ? "table" : "document";
-      const template: Template = { id: Math.max(0, ...store.templates.map(t => t.id)) + 1, title, desc, body: text, access, owner: user.email, category, design: { theme, accent } };
+      const template: Template = { id: Math.max(0, ...store.templates.map(t => t.id)) + 1, title, desc, body: text, access, owner: user.email, workspaceId, category, design: { theme, accent } };
       store.templates.push(template); store.log.push({ owner: user.email, type: "Үлгі", tone: "violet", title, meta: `${stamp()} · жаңа үлгі қосылды` }); await writeStore(store); return json(template, 201);
     }
     if (path[0] === "templates" && path[1] && method === "PATCH" && path.length === 2) {
-      if (!user || !["employee", "admin"].includes(role)) return fail("Үлгіні өзгертуге рұқсат жоқ", user ? 403 : 401);
+      if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(item => item.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
       if (template.owner === "system") return fail("Жүйелік үлгіні тікелей өзгертуге болмайды. Көшірмесін жасаңыз.", 403);
-      if (role !== "admin" && template.owner !== user.email) return fail("Тек өз үлгіңізді өзгерте аласыз", 403);
+      const workspaceAdmin = !!template.workspaceId && store.memberships.some(item => item.workspaceId === template.workspaceId && item.userId === user.id && item.role === "admin");
+      if (role !== "admin" && template.owner !== user.email && !workspaceAdmin) return fail("Тек өз үлгіңізді немесе компания әкімшісі ретінде ортақ үлгіні өзгерте аласыз", 403);
       const body = await request.json(); if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Сұрау объект болуы керек");
       const title = String(body.title || "").trim(), desc = String(body.desc || "").trim(), text = String(body.body || ""), designBody = body.design && typeof body.design === "object" ? body.design as Record<string, unknown> : {};
       if (title.length < 3 || title.length > 160) return fail("Атауы 3–160 таңба болуы керек"); if (desc.length > 1000) return fail("Сипаттама тым ұзын"); if (!text.trim()) return fail("Үлгі мәтіні бос"); if (text.length > 200000) return fail("Үлгі мәтіні тым үлкен", 413);
@@ -357,11 +371,12 @@ async function handle(request: Request) {
       store.log.push({ owner: user.email, type: "Үлгі", tone: "violet", title, meta: `${stamp()} · үлгі жаңартылды` }); await writeStore(store); return json(template);
     }
     if (path[0] === "templates" && path[1] && method === "DELETE") {
-      if (!user || !["employee", "admin"].includes(role)) return fail("Үлгіні жоюға рұқсат жоқ", user ? 403 : 401);
+      if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(t => t.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
       if (template.owner === "system") return fail("Жүйелік үлгіні өшіруге болмайды", 403);
-      if (role !== "admin" && template.owner !== user.email) return fail("Тек өз үлгіңізді жоя аласыз", 403);
+      const workspaceAdmin = !!template.workspaceId && store.memberships.some(item => item.workspaceId === template.workspaceId && item.userId === user.id && item.role === "admin");
+      if (role !== "admin" && template.owner !== user.email && !workspaceAdmin) return fail("Тек өз үлгіңізді немесе компания әкімшісі ретінде ортақ үлгіні өшіре аласыз", 403);
       store.templates = store.templates.filter(t => t.id !== template.id);
       store.log.push({ owner: user.email, type: "Үлгі", tone: "rose", title: template.title, meta: `${stamp()} · үлгі өшірілді` });
       await writeStore(store); return json({ ok: true });
