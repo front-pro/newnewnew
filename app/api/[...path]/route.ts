@@ -359,7 +359,7 @@ async function handle(request: Request) {
       if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(item => item.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
-      if (template.owner === "system") return fail("Жүйелік үлгіні тікелей өзгертуге болмайды. Көшірмесін жасаңыз.", 403);
+      if (template.owner === "system" && role !== "admin") return fail("Жүйелік үлгіні тек әкімші өзгерте алады", 403);
       const workspaceAdmin = !!template.workspaceId && store.memberships.some(item => item.workspaceId === template.workspaceId && item.userId === user.id && item.role === "admin");
       if (role !== "admin" && template.owner !== user.email && !workspaceAdmin) return fail("Тек өз үлгіңізді немесе компания әкімшісі ретінде ортақ үлгіні өзгерте аласыз", 403);
       const body = await request.json(); if (!body || typeof body !== "object" || Array.isArray(body)) return fail("Сұрау объект болуы керек");
@@ -374,10 +374,11 @@ async function handle(request: Request) {
       if (!user) return fail("Жүйеге кіріңіз", 401);
       if (!canAccessModule(user, "templates")) return fail("Үлгілер бөліміне қол жеткізуге рұқсат жоқ", 403);
       const template = store.templates.find(t => t.id === Number(path[1])); if (!template) return fail("Үлгі табылмады", 404);
-      if (template.owner === "system") return fail("Жүйелік үлгіні өшіруге болмайды", 403);
+      if (template.owner === "system" && role !== "admin") return fail("Жүйелік үлгіні тек әкімші өшіре алады", 403);
       const workspaceAdmin = !!template.workspaceId && store.memberships.some(item => item.workspaceId === template.workspaceId && item.userId === user.id && item.role === "admin");
       if (role !== "admin" && template.owner !== user.email && !workspaceAdmin) return fail("Тек өз үлгіңізді немесе компания әкімшісі ретінде ортақ үлгіні өшіре аласыз", 403);
       store.templates = store.templates.filter(t => t.id !== template.id);
+      if (template.owner === "system") store.deletedTemplateIds = [...new Set([...(store.deletedTemplateIds || []), template.id])];
       store.log.push({ owner: user.email, type: "Үлгі", tone: "rose", title: template.title, meta: `${stamp()} · үлгі өшірілді` });
       await writeStore(store); return json({ ok: true });
     }

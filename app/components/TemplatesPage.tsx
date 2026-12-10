@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLanguage } from "./LanguageProvider";
 import { button, card } from "./styles";
 import SearchField from "./SearchField";
@@ -11,9 +11,23 @@ import type { WorkspaceProps } from "./workspace-context";
 
 export default function TemplatesPage({ props }: { props: WorkspaceProps }) {
   const { tr, locale } = useLanguage();
-  const { sessionUser, openTemplate, setOpenTemplate, editTemplate, beginTemplateDesign, setAuthMode, templateQuery, setTemplateQuery, templates, newDocument, deleteTemplate, downloadText } = props;
+  const { sessionUser, openTemplate, setOpenTemplate, editTemplate, beginTemplateDesign, setAuthMode, templateQuery, setTemplateQuery, templates, refreshTemplates, newDocument, deleteTemplate, downloadText } = props;
   const [category, setCategory] = useState("all");
   const [sort, setSort] = useState("az");
+  useEffect(() => {
+    if (!sessionUser) return;
+    const refresh = () => { if (document.visibilityState === "visible") void refreshTemplates().catch(() => {}); };
+    const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+  }, [sessionUser?.email, refreshTemplates]);
+  useEffect(() => {
+    if (!openTemplate) return;
+    const updated = templates.find(template => template.id === openTemplate.id);
+    if (!updated) setOpenTemplate(null);
+    else if (updated !== openTemplate) setOpenTemplate(updated);
+  }, [templates, openTemplate, setOpenTemplate]);
   const filtered = useMemo(() => templates.filter(template => {
     const type = template.category || (template.body?.includes("<table") ? "table" : "document");
     return (category === "all" || type === category) && matchesSearch(templateQuery, [template.title, template.desc, template.locked ? "" : template.body, template.owner], locale);
