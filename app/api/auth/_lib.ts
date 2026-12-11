@@ -3,6 +3,7 @@ import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { SavedDocument } from "../../lib/documents";
+import type { TeamProject } from "../../lib/projects";
 import { accessModules, type AccessModule } from "../../lib/access-control";
 import { databaseSchema } from "./schema";
 
@@ -22,7 +23,7 @@ type LegacyDocument = { id: string; title: string; text: string; updatedAt: stri
 export type HistoryLogEntry = { owner: string; type: string; tone: string; title: string; meta: string; documentId?: string; notification?: { read: boolean; kind: "mention" | "comment" | "share" | "approval" | "task" } };
 export type HistoryTrashEntry = HistoryLogEntry & { trashedAt: string };
 export type Store = {
-  users: User[]; sessions: Record<string, SessionRecord>; verificationTokens: Record<string, { userId: string; expiresAt: string }>; passwordResetTokens: Record<string, { userId: string; expiresAt: string }>; approvals: ApprovalFlow[]; workspaces: Workspace[]; memberships: WorkspaceMembership[]; invitations: WorkspaceInvitation[]; groups: WorkspaceGroup[]; templates: Template[]; analyses: Record<string, { owner: string; result: Record<string, unknown> }>;
+  users: User[]; sessions: Record<string, SessionRecord>; verificationTokens: Record<string, { userId: string; expiresAt: string }>; passwordResetTokens: Record<string, { userId: string; expiresAt: string }>; approvals: ApprovalFlow[]; workspaces: Workspace[]; memberships: WorkspaceMembership[]; invitations: WorkspaceInvitation[]; groups: WorkspaceGroup[]; templates: Template[]; projects: TeamProject[]; analyses: Record<string, { owner: string; result: Record<string, unknown> }>;
   docs: Record<string, string>; versions: Record<string, number>; documents: SavedDocument[]; log: HistoryLogEntry[]; historyTrash: HistoryTrashEntry[]; deletedTemplateIds?: number[]; adminSettings?: Record<string, unknown>; nextId: number;
 };
 const dataDirectory = process.env.KT_AGENT_DATA_DIR || path.join(process.cwd(), ".data");
@@ -127,7 +128,7 @@ function initialStore(): Store {
     users.push(makeUser("Әкімші", process.env.KT_BOOTSTRAP_ADMIN_EMAIL.trim().toLowerCase(), process.env.KT_BOOTSTRAP_ADMIN_PASSWORD, "admin"));
   }
   assignPlatformOperators(users);
-  return { users, sessions: {}, verificationTokens: {}, passwordResetTokens: {}, approvals: [], workspaces: [], memberships: [], invitations: [], groups: [], templates, analyses: {}, docs: {}, versions: {}, documents: [], log: [], historyTrash: [], adminSettings: {}, nextId: 1 };
+  return { users, sessions: {}, verificationTokens: {}, passwordResetTokens: {}, approvals: [], workspaces: [], memberships: [], invitations: [], groups: [], templates, projects: [], analyses: {}, docs: {}, versions: {}, documents: [], log: [], historyTrash: [], adminSettings: {}, nextId: 1 };
 }
 function normalizeStore(value: unknown): Store {
   const raw = value as Omit<Partial<Store>, "documents"> & { documents?: SavedDocument[] | Record<string, LegacyDocument[]> };
@@ -149,7 +150,7 @@ function normalizeStore(value: unknown): Store {
   const deletedTemplateIds = Array.isArray(raw.deletedTemplateIds) ? raw.deletedTemplateIds.filter((id): id is number => Number.isSafeInteger(id)) : [];
   const storedTemplates = Array.isArray(raw.templates) ? [...raw.templates] : [...defaults.templates];
   for (const starter of defaults.templates.filter(template => template.owner === "system")) if (!deletedTemplateIds.includes(starter.id) && !storedTemplates.some(template => template.id === starter.id)) storedTemplates.push(starter);
-  return { ...defaults, ...raw, deletedTemplateIds, documents: documents.map(document => ({ ...document, shares: document.shares || [], groupShares: document.groupShares || [], comments: document.comments || [] })), users: assignPlatformOperators(users), verificationTokens: raw.verificationTokens || {}, passwordResetTokens: raw.passwordResetTokens || {}, approvals: Array.isArray(raw.approvals) ? raw.approvals : [], workspaces: Array.isArray(raw.workspaces) ? raw.workspaces : [], memberships: Array.isArray(raw.memberships) ? raw.memberships : [], invitations: Array.isArray(raw.invitations) ? raw.invitations : [], groups: Array.isArray(raw.groups) ? raw.groups : [], templates: storedTemplates, analyses: raw.analyses || {}, docs: raw.docs || {}, versions: raw.versions || {}, log: Array.isArray(raw.log) ? raw.log : [], historyTrash: Array.isArray(raw.historyTrash) ? raw.historyTrash : [], adminSettings: raw.adminSettings && typeof raw.adminSettings === "object" && !Array.isArray(raw.adminSettings) ? raw.adminSettings : {}, sessions: raw.sessions || {}, nextId: Number.isSafeInteger(raw.nextId) && raw.nextId! > 0 ? raw.nextId! : 1 };
+  return { ...defaults, ...raw, deletedTemplateIds, documents: documents.map(document => ({ ...document, shares: document.shares || [], groupShares: document.groupShares || [], comments: document.comments || [] })), users: assignPlatformOperators(users), verificationTokens: raw.verificationTokens || {}, passwordResetTokens: raw.passwordResetTokens || {}, approvals: Array.isArray(raw.approvals) ? raw.approvals : [], workspaces: Array.isArray(raw.workspaces) ? raw.workspaces : [], memberships: Array.isArray(raw.memberships) ? raw.memberships : [], invitations: Array.isArray(raw.invitations) ? raw.invitations : [], groups: Array.isArray(raw.groups) ? raw.groups : [], templates: storedTemplates, projects: Array.isArray(raw.projects) ? raw.projects : [], analyses: raw.analyses || {}, docs: raw.docs || {}, versions: raw.versions || {}, log: Array.isArray(raw.log) ? raw.log : [], historyTrash: Array.isArray(raw.historyTrash) ? raw.historyTrash : [], adminSettings: raw.adminSettings && typeof raw.adminSettings === "object" && !Array.isArray(raw.adminSettings) ? raw.adminSettings : {}, sessions: raw.sessions || {}, nextId: Number.isSafeInteger(raw.nextId) && raw.nextId! > 0 ? raw.nextId! : 1 };
 }
 
 function replaceRelationalRows(db: DatabaseSync, store: Store) {

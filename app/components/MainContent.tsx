@@ -13,6 +13,7 @@ import EditorPage from "./EditorPage";
 import HistoryPage from "./HistoryPage";
 import Icon from "./Icon";
 import TemplatesPage from "./TemplatesPage";
+import ProjectsPage from "./ProjectsPage";
 import TemplateDesignerPage from "./TemplateDesignerPage";
 import type { WorkspaceProps } from "./workspace-context";
 import { canAccessModule, type AccessModule } from "../lib/access-control";
@@ -29,6 +30,7 @@ export default function MainContent({ props }: { props: WorkspaceProps }) {
     {!denied && tab === "dashboard" && <Dashboard key={sessionUser?.id || "guest"} props={props} />}
     {!denied && tab === "documents" && <DocumentsPage key={sessionUser?.id || "guest"} props={props} />}
     {!denied && tab === "company" && (props.activeWorkspaceId ? <CompanyWorkspacePage key={`${props.activeWorkspaceId}:${props.workspaces.find(item => item.id === props.activeWorkspaceId)?.role || "loading"}`} props={props} /> : <CompaniesPage user={sessionUser} setNotice={setNotice} onWorkspaceCreated={workspace => { props.setWorkspaces(current => [...current.filter(item => item.id !== workspace.id), workspace]); props.setActiveWorkspaceId(workspace.id); props.setTab("company"); }} />)}
+    {!denied && tab === "projects" && <ProjectsPage props={props} />}
     {!denied && tab === "compare" && <AnalysisPage props={props} />}
     {!denied && tab === "templates" && <TemplatesPage props={props} />}
     {!denied && tab === "template-editor" && <TemplateDesignerPage props={props} />}

@@ -82,7 +82,7 @@ function Workspace() {
     const tabHistory = useRef<Tab[]>([]);
     const [canGoBack, setCanGoBack] = useState(false);
     useEffect(() => {
-        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"];
+        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "projects", "users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"];
         const readLocation = () => {
             const adminPages: Record<string, Tab> = { "/admin": "users", "/admin/analytics": "admin-analytics", "/admin/users": "admin-users", "/admin/roles": "admin-roles", "/admin/documents": "admin-documents", "/admin/templates": "admin-templates", "/admin/audit": "admin-audit", "/admin/settings": "admin-settings" };
             const requested = adminPages[window.location.pathname] || (window.location.pathname.startsWith("/admin/users/") ? "admin-users" : new URL(window.location.href).searchParams.get("page") as Tab | null);
@@ -211,8 +211,8 @@ function Workspace() {
     const allNav: [
         Tab,
         string
-    ][] = activeWorkspaceId ? [["company", tr("Компаниялық жұмыс орны")], ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string]] : []), ["users", tr("Әкімші панелі")], ...(sessionUser && workspaces.length === 0 ? [["company", tr("Компаниялық жұмыс орны")] as [Tab, string]] : [])];
-    const nav = allNav.filter(([id]) => id === "users" || id === "template-editor" || canAccessModule(sessionUser, id));
+    ][] = activeWorkspaceId ? [["company", tr("Компаниялық жұмыс орны")], ...(sessionUser ? [["projects", tr("Жобалар")] as [Tab, string]] : []), ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string], ["projects", tr("Жобалар")] as [Tab, string]] : []), ["users", tr("Әкімші панелі")], ...(sessionUser && workspaces.length === 0 ? [["company", tr("Компаниялық жұмыс орны")] as [Tab, string]] : [])];
+    const nav = allNav.filter(([id]) => id === "users" || id === "template-editor" || id === "projects" || canAccessModule(sessionUser, id));
     const handleFile = (setter: (s: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file)
