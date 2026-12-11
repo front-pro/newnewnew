@@ -2905,6 +2905,7 @@ export const messages: Record<string, readonly [string, string]> = {
   "Барлық күйлер": ["Все статусы", "All statuses"],
   "Құжат күйі": ["Статус документа", "Document status"],
   "Құжаттарды іздеу": ["Поиск документов", "Search documents"],
+  "Құжаттар тізіміне қайту": ["Вернуться к списку документов", "Back to document list"],
   "Аудит көрсеткіштері": ["Показатели аудита", "Audit summary"],
   "Соңғы жазбалар": ["Всего записей", "Total entries"],
   "Соңғы 24 сағат": ["Последние 24 часа", "Last 24 hours"],
