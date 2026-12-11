@@ -26,7 +26,7 @@
 
 Registration and password reset return `503` in production if email delivery is not configured. Local development can complete those flows by entering the development token returned by the API.
 
-Project calls use the app API for short-lived WebRTC signaling and send audio/video peer-to-peer; the app does not record or persist media. Calls support up to five project members. Browsers require HTTPS and explicit camera/microphone permission. Configure TURN for reliable connectivity across restrictive networks.
+Project calls use the app API for short-lived WebRTC signaling and send audio/video peer-to-peer; the app does not record or persist media. Calls support up to five project members. Both devices must open the same HTTPS deployment URL, sign in, and join the same project; `localhost` is local to each device. Browsers require camera/microphone permission. Configure TURN for reliable connectivity across restrictive networks.
 
 ## Backup and restore
 

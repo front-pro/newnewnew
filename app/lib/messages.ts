@@ -3055,6 +3055,7 @@ export const messages: Record<string, readonly [string, string]> = {
   "Қосылмады": ["Не удалось подключиться", "Could not connect"],
   "Камера немесе микрофонды қосу мүмкін болмады.": ["Не удалось включить камеру или микрофон.", "Could not start the camera or microphone."],
   "Кейбір желілерден қосылу үшін TURN серверінің KT_TURN_URLS баптауы қажет болуы мүмкін.": ["Для подключения из некоторых сетей может понадобиться настроить KT_TURN_URLS для TURN-сервера.", "Connecting from some networks may require configuring a TURN server with KT_TURN_URLS."],
+  "Екі құрылғы да бірдей HTTPS серверіне кіріп, жоба мүшесі болуы керек. localhost әр құрылғыда бөлек.": ["Оба устройства должны открыть один и тот же HTTPS-сервер и войти в этот проект. localhost на каждом устройстве отдельный.", "Both devices must open the same HTTPS server and join this project. localhost is separate on each device."],
   "Қатысушы": ["Участник", "Participant"],
   "Жоба бейнеқоңырауы": ["Видеозвонок проекта", "Project video call"],
   "Қоңыраудан шығу": ["Выйти из звонка", "Leave call"],
