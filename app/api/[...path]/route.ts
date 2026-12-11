@@ -81,7 +81,7 @@ async function handle(request: Request) {
       if (!delivered) return fail("Қалпына келтіру хатын жіберу мүмкін болмады. Email жеткізу баптауын тексеріңіз.", 503);
       return json({ ok: true });
     }
-    if (path[0] === "admin" && ["settings", "roles", "documents", "audit", "dashboard", "approvals"].includes(path[1] || "")) {
+    if (path[0] === "admin" && ["settings", "roles", "documents", "audit", "dashboard", "approvals", "projects"].includes(path[1] || "")) {
       const store = await readStore(), admin = await currentUser(request, store);
       if (admin?.role !== "admin") return fail("Бұл бөлім тек әкімшіге арналған", admin ? 403 : 401);
       if (path[1] === "dashboard" && method === "GET") {
@@ -112,6 +112,7 @@ async function handle(request: Request) {
         });
       }
       if (path[1] === "approvals" && method === "GET") return json(store.approvals.map(flow => { const document = store.documents.find(item => item.id === flow.documentId); const requester = store.users.find(item => item.id === flow.requestedBy); return { id: flow.id, documentId: flow.documentId, title: document?.title || "Құжат табылмады", owner: requester?.name || requester?.email || "—", requestedAt: flow.requestedAt, version: flow.version, status: flow.status, steps: flow.steps.map(step => ({ email: step.email, decision: step.decision, decidedAt: step.decidedAt || "" })) }; }).sort((a, b) => b.requestedAt.localeCompare(a.requestedAt)));
+      if (path[1] === "projects" && method === "GET") return json(store.projects.map(project => ({ id: project.id, name: project.name, description: project.description, workspaceId: project.workspaceId || null, workspaceName: store.workspaces.find(workspace => workspace.id === project.workspaceId)?.name || "Жеке жоба", owner: project.members.find(member => member.userId === project.ownerId)?.name || project.members.find(member => member.userId === project.ownerId)?.email || "—", createdAt: project.createdAt, updatedAt: project.updatedAt, members: project.members.map(member => ({ id: member.userId, name: member.name, email: member.email, role: member.role, joinedAt: member.joinedAt })), taskCount: project.tasks.length, documentCount: project.documentIds?.length || 0, meetingCount: project.meetings.length })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
       if (path[1] === "settings" && method === "GET") return json(store.adminSettings || {});
       if (path[1] === "settings" && method === "PATCH") {
         const body = await request.json();

@@ -25,7 +25,6 @@ export default function CompanyOverview({ workspaceId, companyName, props, onNav
 
   useEffect(() => {
     const controller = new AbortController();
-    setLoading(true);
     Promise.all([
       fetch(`/api/documents?workspaceId=${encodeURIComponent(workspaceId)}`, { cache: "no-store", signal: controller.signal }).then(async response => {
         const data = await response.json();

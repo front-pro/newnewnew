@@ -10,7 +10,7 @@ export default function ComparePage({ props }: { props: WorkspaceProps }) {
   const [demoOpen, setDemoOpen] = useState(false);
   const [demoLoaded, setDemoLoaded] = useState(false);
   const { a, setA, b, setB, report, startAnalysis, handleFile, exportReport } = props;
-  useEffect(() => { if (demoLoaded && report && !props.analysisBusy) setDemoOpen(true); }, [demoLoaded, report, props.analysisBusy]);
+  useEffect(() => { if (demoLoaded && report && !props.analysisBusy) { const timer = window.setTimeout(() => setDemoOpen(true), 0); return () => window.clearTimeout(timer); } }, [demoLoaded, report, props.analysisBusy]);
   const inputs = [
     { key: "before", title: "Құжат A (Редакция «Дейін») ", value: a, setValue: setA },
     { key: "after", title: "Құжат B (Редакция «Кейін») ", value: b, setValue: setB },

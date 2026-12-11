@@ -74,7 +74,9 @@ export default function CompaniesPage({ user, setNotice, fixedWorkspaceId, onWor
   useEffect(() => {
     const token = window.sessionStorage.getItem("kt:accept-workspace-invite");
     if (!token) return;
-    window.sessionStorage.removeItem("kt:accept-workspace-invite"); setInviteToken(token); setNotice(tr("Шақыру дайын. Компанияға қосылу үшін қабылдаңыз."));
+    window.sessionStorage.removeItem("kt:accept-workspace-invite");
+    const timer = window.setTimeout(() => { setInviteToken(token); setNotice(tr("Шақыру дайын. Компанияға қосылу үшін қабылдаңыз.")); }, 0);
+    return () => window.clearTimeout(timer);
   }, [setNotice, tr]);
   useEffect(() => {
     if (!activeWorkspaceId) return;

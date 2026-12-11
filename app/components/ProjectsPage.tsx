@@ -26,8 +26,11 @@ export default function ProjectsPage({ props }: { props: WorkspaceProps }) {
     if (!targetId) return;
     const target = projects.find(item => item.id === targetId);
     window.sessionStorage.removeItem("kt:join-project-call"); window.sessionStorage.removeItem("kt:open-project");
-    if (!target) { setError(tr("Жоба қолжетімсіз немесе табылмады.")); return; }
-    setSelectedId(target.id); if (callId) setCallProjectId(target.id);
+    const timer = window.setTimeout(() => {
+      if (!target) setError(tr("Жоба қолжетімсіз немесе табылмады."));
+      else { setSelectedId(target.id); if (callId) setCallProjectId(target.id); }
+    }, 0);
+    return () => window.clearTimeout(timer);
   }, [projects, tr]);
   useEffect(() => { if (!selectedId) return; const timer = window.setInterval(() => void load(selectedId).catch(() => {}), 5000); return () => window.clearInterval(timer); }, [selectedId, load]);
   useEffect(() => { const sync = () => { void load().catch(() => {}); if (selectedId) void load(selectedId).catch(() => {}); }; window.addEventListener("platform:data-changed", sync); return () => window.removeEventListener("platform:data-changed", sync); }, [selectedId, load]);

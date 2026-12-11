@@ -82,9 +82,9 @@ function Workspace() {
     const tabHistory = useRef<Tab[]>([]);
     const [canGoBack, setCanGoBack] = useState(false);
     useEffect(() => {
-        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "projects", "users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-document-viewer", "admin-templates", "admin-audit", "admin-settings"];
+        const validTabs: Tab[] = ["dashboard", "profile", "compare", "documents", "templates", "template-editor", "editor", "history", "approvals", "company", "projects", "users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-document-viewer", "admin-projects", "admin-templates", "admin-audit", "admin-settings"];
         const readLocation = () => {
-            const adminPages: Record<string, Tab> = { "/admin": "users", "/admin/analytics": "admin-analytics", "/admin/users": "admin-users", "/admin/roles": "admin-roles", "/admin/documents": "admin-documents", "/admin/templates": "admin-templates", "/admin/audit": "admin-audit", "/admin/settings": "admin-settings" };
+            const adminPages: Record<string, Tab> = { "/admin": "users", "/admin/analytics": "admin-analytics", "/admin/users": "admin-users", "/admin/roles": "admin-roles", "/admin/documents": "admin-documents", "/admin/templates": "admin-templates", "/admin/audit": "admin-audit", "/admin/settings": "admin-settings", "/admin/projects": "admin-projects" };
             const requested = adminPages[window.location.pathname] || (window.location.pathname.startsWith("/admin/users/") ? "admin-users" : window.location.pathname.startsWith("/admin/documents/") ? "admin-document-viewer" : new URL(window.location.href).searchParams.get("page") as Tab | null);
             if (requested && validTabs.includes(requested)) setTabState(requested);
             else setTabState("dashboard");
@@ -99,7 +99,7 @@ function Workspace() {
         if (next !== tab) {
             tabHistory.current.push(tab);
             setCanGoBack(true);
-            const adminPaths: Partial<Record<Tab, string>> = { users: "/admin", "admin-analytics": "/admin/analytics", "admin-users": "/admin/users", "admin-roles": "/admin/roles", "admin-documents": "/admin/documents", "admin-templates": "/admin/templates", "admin-audit": "/admin/audit", "admin-settings": "/admin/settings" };
+            const adminPaths: Partial<Record<Tab, string>> = { users: "/admin", "admin-analytics": "/admin/analytics", "admin-users": "/admin/users", "admin-roles": "/admin/roles", "admin-documents": "/admin/documents", "admin-projects": "/admin/projects", "admin-templates": "/admin/templates", "admin-audit": "/admin/audit", "admin-settings": "/admin/settings" };
             const url = adminPaths[next] || (next === "dashboard" ? "/" : `/?page=${encodeURIComponent(next)}`);
             window.history.pushState({ page: next }, "", url);
         }
