@@ -72,6 +72,11 @@ export default function CompaniesPage({ user, setNotice, fixedWorkspaceId, onWor
     return () => controller.abort();
   }, [user, setNotice]);
   useEffect(() => {
+    const token = window.sessionStorage.getItem("kt:accept-workspace-invite");
+    if (!token) return;
+    window.sessionStorage.removeItem("kt:accept-workspace-invite"); setInviteToken(token); setNotice(tr("Шақыру дайын. Компанияға қосылу үшін қабылдаңыз."));
+  }, [setNotice, tr]);
+  useEffect(() => {
     if (!activeWorkspaceId) return;
     const controller = new AbortController();
     fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/members`, { cache: "no-store", signal: controller.signal }).then(async response => {
@@ -112,7 +117,7 @@ export default function CompaniesPage({ user, setNotice, fixedWorkspaceId, onWor
     try {
       const response = await fetch(`/api/workspaces/${encodeURIComponent(activeWorkspaceId)}/invitations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: inviteEmail, role: inviteRole }) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error);
-      setCreatedToken(data.token); setInviteEmail(""); await reloadInvitations(activeWorkspaceId); setNotice(tr("Шақыру жасалды. Токенді шақырылған адамға қауіпсіз жеткізіңіз."));
+      setCreatedToken(data.token); setInviteEmail(""); await reloadInvitations(activeWorkspaceId); setNotice(tr(data.notified ? "Тіркелген пайдаланушыға шақыру хабарламасы жіберілді." : "Шақыру жасалды. Токенді шақырылған адамға қауіпсіз жеткізіңіз."));
     } catch (error) { setNotice(error instanceof Error ? tr(error.message) : tr("Шақыру жасау мүмкін болмады.")); }
     finally { setBusy(false); }
   }
@@ -121,7 +126,7 @@ export default function CompaniesPage({ user, setNotice, fixedWorkspaceId, onWor
     try {
       const response = await fetch("/api/workspaces/invitations/accept", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token: inviteToken }) });
       const data = await response.json(); if (!response.ok) throw new Error(data.error);
-      setInviteToken(""); await reload(); setSelected(data.id); setNotice(tr("Компания шақыруы қабылданды."));
+      setInviteToken(""); await reload(); setSelected(data.id); onWorkspaceCreated?.(data); setNotice(tr("Компания шақыруы қабылданды."));
     } catch (error) { setNotice(error instanceof Error ? tr(error.message) : tr("Шақыруды қабылдау мүмкін болмады.")); }
     finally { setBusy(false); }
   }

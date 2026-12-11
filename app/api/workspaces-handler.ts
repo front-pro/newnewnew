@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { appendAuditEvent, currentUser, readStore, readWorkspaceAudit, stamp, withStoreLock, withStoreReadLock, writeStore } from "./auth/_lib";
+import { appendAuditEvent, currentUser, listProjectCallPresence, readStore, readWorkspaceAudit, stamp, withStoreLock, withStoreReadLock, writeStore } from "./auth/_lib";
 import type { Store, WorkspaceRole } from "./auth/_lib";
 
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
@@ -52,6 +52,7 @@ async function handleWorkspaceRequestUnlocked(request: Request, path: string[]) 
     if (store.memberships.some(item => item.workspaceId === invitation.workspaceId && item.userId === user.id)) return fail("Сіз бұл компанияның мүшесісіз", 409);
     store.memberships.push({ workspaceId: invitation.workspaceId, userId: user.id, role: invitation.role, joinedAt: new Date().toISOString() });
     store.invitations = store.invitations.filter(item => item.id !== invitation.id);
+    for (const project of store.projects.filter(item => item.workspaceId === invitation.workspaceId)) if ((await listProjectCallPresence(project.id, "main")).length) store.log.push({ owner: user.email, type: "Хабарландыру", tone: "green", title: "Команда бейнеқоңырауды бастады", meta: project.name, notification: { read: false, kind: "project-call", projectId: project.id } });
     await writeStore(store);
     await appendAuditEvent({ workspaceId: invitation.workspaceId, actorId: user.id, action: "membership.accept_invitation", resourceType: "membership", resourceId: user.id, metadata: { role: invitation.role } });
     const workspace = store.workspaces.find(item => item.id === invitation.workspaceId)!;
@@ -148,10 +149,11 @@ async function handleWorkspaceRequestUnlocked(request: Request, path: string[]) 
     const invitation = { id: randomUUID(), workspaceId, email, role, tokenHash: digest(invitationToken), expiresAt: new Date(Date.now() + 7 * 86400000).toISOString(), invitedBy: user.id };
     store.invitations = store.invitations.filter(item => !(item.workspaceId === workspaceId && item.email === email));
     store.invitations.push(invitation);
+    if (target) store.log.push({ owner: target.email, type: "Хабарландыру", tone: "blue", title: "Сізді компанияға шақырды", meta: workspace.name, notification: { read: false, kind: "workspace-invite", invitationToken } });
     store.log.push({ owner: user.email, type: "Компания", tone: "blue", title: workspace.name, meta: `${stamp()} · ${email} шақырылды` });
     await writeStore(store);
     await appendAuditEvent({ workspaceId, actorId: user.id, action: "membership.invite", resourceType: "invitation", resourceId: invitation.id, metadata: { role } });
-    return json({ id: invitation.id, email, role, expiresAt: invitation.expiresAt, token: invitationToken }, 201);
+    return json({ id: invitation.id, email, role, expiresAt: invitation.expiresAt, token: invitationToken, notified: !!target }, 201);
   }
   if (path.length === 2 && path[1] === "invitations" && method === "GET") {
     if (!isAdmin(store, workspaceId, user.id)) return fail("Компания әкімшісінің рұқсаты қажет", 403);

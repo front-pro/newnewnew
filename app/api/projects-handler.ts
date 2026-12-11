@@ -15,7 +15,8 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
   const store = await readStore(), user = await currentUser(request, store), method = request.method;
   if (!user) return fail("Жүйеге кіріңіз", 401);
   const now = () => new Date().toISOString();
-  const projectFor = (id: string) => store.projects.find(project => project.id === id && project.members.some(member => member.userId === user.id));
+  const canAccessProject = (project: TeamProject, userId: string) => project.members.some(member => member.userId === userId) || (!!project.workspaceId && store.memberships.some(member => member.workspaceId === project.workspaceId && member.userId === userId));
+  const projectFor = (id: string) => store.projects.find(project => project.id === id && canAccessProject(project, user.id));
   if (path[1] === "calls" && path.length === 3) {
     const project = projectFor(path[0]);
     if (!project) return fail("Жоба табылмады немесе қоңырауға рұқсатыңыз жоқ", 403);
@@ -35,7 +36,17 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
       let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
       if (body?.action === "leave") await removeProjectCallPresence(project.id, roomId, user.id);
       else if (body?.action === "join") {
+        const wasEmpty = (await listProjectCallPresence(project.id, roomId)).length === 0;
         if (!(await joinProjectCallPresence(project.id, roomId, user.id))) return fail("Бір қоңырауға ең көбі 5 адам қатыса алады", 409);
+        if (wasEmpty) {
+          const recipientIds = new Set([...project.members.map(member => member.userId), ...(project.workspaceId ? store.memberships.filter(member => member.workspaceId === project.workspaceId).map(member => member.userId) : [])]);
+          for (const recipientId of recipientIds) {
+            if (recipientId === user.id) continue;
+            const recipient = store.users.find(candidate => candidate.id === recipientId);
+            if (recipient) store.log.push({ owner: recipient.email, type: "Хабарландыру", tone: "green", title: "Команда бейнеқоңырауды бастады", meta: project.name, notification: { read: false, kind: "project-call", projectId: project.id } });
+          }
+          await writeStore(store);
+        }
       } else if (body?.action === "heartbeat") await upsertProjectCallPresence(project.id, roomId, user.id);
       else return fail("Қоңырау күйі қате");
       return json({ ok: true });
@@ -44,7 +55,7 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
       let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
       if (body?.action === "poll") return json(await consumeProjectCallSignals(project.id, roomId, user.id));
       const recipientId = typeof body?.recipientId === "string" ? body.recipientId : "", type = body?.type;
-      if (!project.members.some(member => member.userId === recipientId) || recipientId === user.id || !["offer", "answer", "ice", "leave"].includes(type) || JSON.stringify(body?.payload ?? null).length > 32000) return fail("Қоңырау сигналы жарамсыз");
+      if (!canAccessProject(project, recipientId) || recipientId === user.id || !["offer", "answer", "ice", "leave"].includes(type) || JSON.stringify(body?.payload ?? null).length > 32000) return fail("Қоңырау сигналы жарамсыз");
       const present = await listProjectCallPresence(project.id, roomId);
       if (!present.some(entry => entry.userId === recipientId)) return fail("Қатысушы қоңырауда жоқ", 409);
       try { await enqueueProjectCallSignal(project.id, roomId, user.id, recipientId, type, body.payload); }
@@ -53,7 +64,7 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
     }
     return fail("Қоңырау API жолы табылмады", 404);
   }
-  if (!path.length && method === "GET") return json(store.projects.filter(project => project.members.some(member => member.userId === user.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  if (!path.length && method === "GET") return json(store.projects.filter(project => canAccessProject(project, user.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
   if (!path.length && method === "POST") {
     let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
     const name = typeof body?.name === "string" ? body.name.trim() : "", description = typeof body?.description === "string" ? body.description.trim() : "";
@@ -73,11 +84,12 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const invitee = store.users.find(person => person.email.toLowerCase() === email);
     if (!/^\S+@\S+\.\S+$/.test(email) || !invitee) return fail("Жүйеде тіркелген қызметкердің email-ын енгізіңіз", 404);
-    if (project.members.some(member => member.userId === invitee.id)) return fail("Бұл пайдаланушы жоба мүшесі", 409);
+    if (canAccessProject(project, invitee.id)) return fail("Бұл пайдаланушыда жобаға қолжетімділік бар", 409);
     if (project.workspaceId && !store.memberships.some(member => member.workspaceId === project.workspaceId && member.userId === invitee.id)) return fail("Алдымен бұл қызметкерді компанияға қосыңыз", 409);
     for (const documentId of project.documentIds || []) { const document = store.documents.find(item => item.id === documentId && !item.deletedAt); if (document) document.shares = [...(document.shares || []).filter(share => share.email !== invitee.email), { email: invitee.email, permission: "editor" }]; }
     project.members.push({ userId: invitee.id, email: invitee.email, name: invitee.name, role: "member", joinedAt: now() }); project.updatedAt = now();
-    store.log.push({ owner: invitee.email, type: "Хабарландыру", tone: "blue", title: "Сізді жобаға қосты", meta: project.name, notification: { read: false, kind: "mention" } });
+    store.log.push({ owner: invitee.email, type: "Хабарландыру", tone: "blue", title: "Сізді жобаға қосты", meta: project.name, notification: { read: false, kind: "project-invite", projectId: project.id } });
+    if ((await listProjectCallPresence(project.id, "main")).length) store.log.push({ owner: invitee.email, type: "Хабарландыру", tone: "green", title: "Команда бейнеқоңырауды бастады", meta: project.name, notification: { read: false, kind: "project-call", projectId: project.id } });
     await writeStore(store); await appendAuditEvent({ workspaceId: project.workspaceId, actorId: user.id, action: "project.member_add", resourceType: "project", resourceId: project.id });
     return json(project);
   }

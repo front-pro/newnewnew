@@ -20,7 +20,7 @@ export type ApprovalFlow = { id: string; documentId: string; workspaceId?: strin
 export type AuditEventInput = { workspaceId?: string | null; actorId: string | null; action: string; resourceType: string; resourceId?: string | null; metadata?: Record<string, string | number | boolean | null> };
 export type AuditEventRecord = { id: string; workspaceId: string | null; actorId: string | null; action: string; resourceType: string; resourceId: string | null; createdAt: string; metadata: Record<string, string | number | boolean | null> };
 type LegacyDocument = { id: string; title: string; text: string; updatedAt: string; version: number };
-export type HistoryLogEntry = { owner: string; type: string; tone: string; title: string; meta: string; documentId?: string; notification?: { read: boolean; kind: "mention" | "comment" | "share" | "approval" | "task" } };
+export type HistoryLogEntry = { owner: string; type: string; tone: string; title: string; meta: string; documentId?: string; notification?: { read: boolean; kind: "mention" | "comment" | "share" | "approval" | "task" | "workspace-invite" | "project-invite" | "project-call"; projectId?: string; invitationToken?: string } };
 export type HistoryTrashEntry = HistoryLogEntry & { trashedAt: string };
 export type Store = {
   users: User[]; sessions: Record<string, SessionRecord>; verificationTokens: Record<string, { userId: string; expiresAt: string }>; passwordResetTokens: Record<string, { userId: string; expiresAt: string }>; approvals: ApprovalFlow[]; workspaces: Workspace[]; memberships: WorkspaceMembership[]; invitations: WorkspaceInvitation[]; groups: WorkspaceGroup[]; templates: Template[]; projects: TeamProject[]; analyses: Record<string, { owner: string; result: Record<string, unknown> }>;
