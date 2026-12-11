@@ -303,6 +303,54 @@ export async function readRecentAuditEvents(limit = 500): Promise<AuditEventReco
   const rows = db.prepare("SELECT id, workspace_id AS workspaceId, actor_id AS actorId, action, resource_type AS resourceType, resource_id AS resourceId, created_at AS createdAt, metadata FROM audit_events ORDER BY created_at DESC, id DESC LIMIT ?").all(Math.max(1, Math.min(5000, limit))) as unknown as AuditEventRow[];
   return rows.map(({ metadata, ...event }) => ({ ...event, metadata: JSON.parse(metadata) as AuditEventRecord["metadata"] }));
 }
+export async function upsertProjectCallPresence(projectId: string, roomId: string, userId: string) {
+  const db = await getDatabase();
+  db.prepare("DELETE FROM project_call_presence WHERE updated_at < ?").run(new Date(Date.now() - 30000).toISOString());
+  db.prepare("INSERT INTO project_call_presence(project_id, room_id, user_id, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(project_id, room_id, user_id) DO UPDATE SET updated_at = excluded.updated_at").run(projectId, roomId, userId, new Date().toISOString());
+}
+export async function joinProjectCallPresence(projectId: string, roomId: string, userId: string) {
+  const db = await getDatabase();
+  const join = () => {
+    db.prepare("DELETE FROM project_call_presence WHERE updated_at < ?").run(new Date(Date.now() - 30000).toISOString());
+    const existing = db.prepare("SELECT 1 FROM project_call_presence WHERE project_id = ? AND room_id = ? AND user_id = ?").get(projectId, roomId, userId);
+    if (!existing) {
+      const count = db.prepare("SELECT COUNT(*) AS count FROM project_call_presence WHERE project_id = ? AND room_id = ?").get(projectId, roomId) as { count: number };
+      if (count.count >= 5) return false;
+    }
+    db.prepare("INSERT INTO project_call_presence(project_id, room_id, user_id, updated_at) VALUES(?, ?, ?, ?) ON CONFLICT(project_id, room_id, user_id) DO UPDATE SET updated_at = excluded.updated_at").run(projectId, roomId, userId, new Date().toISOString());
+    return true;
+  };
+  if (db.isTransaction) return join();
+  db.exec("BEGIN IMMEDIATE");
+  try { const result = join(); db.exec("COMMIT"); return result; }
+  catch (error) { db.exec("ROLLBACK"); throw error; }
+}
+export async function removeProjectCallPresence(projectId: string, roomId: string, userId: string) {
+  const db = await getDatabase();
+  db.prepare("DELETE FROM project_call_presence WHERE project_id = ? AND room_id = ? AND user_id = ?").run(projectId, roomId, userId);
+}
+export async function clearProjectCallState(projectId: string) {
+  const db = await getDatabase();
+  db.prepare("DELETE FROM project_call_presence WHERE project_id = ?").run(projectId);
+  db.prepare("DELETE FROM project_call_signals WHERE project_id = ?").run(projectId);
+}
+export async function listProjectCallPresence(projectId: string, roomId: string) {
+  const db = await getDatabase();
+  return db.prepare("SELECT user_id AS userId, updated_at AS updatedAt FROM project_call_presence WHERE project_id = ? AND room_id = ? AND updated_at >= ? ORDER BY updated_at").all(projectId, roomId, new Date(Date.now() - 15000).toISOString()) as { userId: string; updatedAt: string }[];
+}
+export async function enqueueProjectCallSignal(projectId: string, roomId: string, senderId: string, recipientId: string, type: "offer" | "answer" | "ice" | "leave", payload: unknown) {
+  const db = await getDatabase(), now = new Date().toISOString();
+  db.prepare("DELETE FROM project_call_signals WHERE created_at < ?").run(new Date(Date.now() - 120000).toISOString());
+  const pending = db.prepare("SELECT COUNT(*) AS count FROM project_call_signals WHERE project_id = ? AND room_id = ? AND recipient_id = ?").get(projectId, roomId, recipientId) as { count: number };
+  if (pending.count >= 200) throw new Error("Желі сигналдары кезегі бос емес. Қоңырауды қайта қосып көріңіз.");
+  db.prepare("INSERT INTO project_call_signals(project_id, room_id, sender_id, recipient_id, signal_type, payload, created_at) VALUES(?, ?, ?, ?, ?, ?, ?)").run(projectId, roomId, senderId, recipientId, type, JSON.stringify(payload ?? null), now);
+}
+export async function consumeProjectCallSignals(projectId: string, roomId: string, recipientId: string) {
+  const db = await getDatabase();
+  const rows = db.prepare("SELECT id, sender_id AS senderId, signal_type AS type, payload, created_at AS createdAt FROM project_call_signals WHERE project_id = ? AND room_id = ? AND recipient_id = ? ORDER BY id LIMIT 100").all(projectId, roomId, recipientId) as { id: number; senderId: string; type: "offer" | "answer" | "ice" | "leave"; payload: string; createdAt: string }[];
+  if (rows.length) db.prepare(`DELETE FROM project_call_signals WHERE id IN (${rows.map(() => "?").join(",")})`).run(...rows.map(row => row.id));
+  return rows.map(({ payload, ...row }) => ({ ...row, payload: JSON.parse(payload) as unknown }));
+}
 export async function readUserAudit(actorId: string, limit = 30) {
   const db = await getDatabase();
   return db.prepare("SELECT id, action, resource_type AS resourceType, resource_id AS resourceId, created_at AS createdAt, metadata FROM audit_events WHERE actor_id = ? ORDER BY created_at DESC LIMIT ?").all(actorId, Math.max(1, Math.min(5000, limit))).map((row: unknown) => {
