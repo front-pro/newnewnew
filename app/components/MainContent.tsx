@@ -39,6 +39,6 @@ export default function MainContent({ props }: { props: WorkspaceProps }) {
     {!denied && tab === "history" && <HistoryPage props={props} />}
     {!denied && tab === "approvals" && sessionUser && <ApprovalInbox setNotice={setNotice} onAddDocument={() => props.setTab("documents")} />}
     {tab === "profile" && <AccountSettingsPage props={props} />}
-    {(["users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"] as string[]).includes(tab) && <AdminPanel props={props} />}
+    {(["users", "admin-analytics", "admin-users", "admin-roles", "admin-documents", "admin-templates", "admin-audit", "admin-settings"] as string[]).includes(tab) && <AdminPanel key={tab} props={props} />}
   </main>;
 }
