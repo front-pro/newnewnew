@@ -18,9 +18,10 @@ export default function TemplatesPage({ props }: { props: WorkspaceProps }) {
     if (!sessionUser) return;
     const refresh = () => { if (document.visibilityState === "visible") void refreshTemplates().catch(() => {}); };
     const timer = window.setInterval(refresh, 15000);
+    window.addEventListener("platform:data-changed", refresh);
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", refresh);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
+    return () => { window.clearInterval(timer); window.removeEventListener("platform:data-changed", refresh); window.removeEventListener("focus", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [sessionUser?.email, refreshTemplates]);
   useEffect(() => {
     if (!openTemplate) return;

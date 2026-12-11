@@ -40,7 +40,9 @@ export default function AdminSettings({ setNotice }: { setNotice: (notice: strin
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  useEffect(() => { let live = true; fetch("/api/admin/settings", { cache: "no-store" }).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Баптауларды жүктеу мүмкін болмады"); if (live) { const merged = { ...defaults, ...data }; setValues(merged); setSaved(merged); } }).catch(reason => { if (live) setError(reason instanceof Error ? reason.message : "Баптауларды жүктеу мүмкін болмады"); }).finally(() => { if (live) setLoading(false); }); return () => { live = false; }; }, []);
+  const [liveRevision, setLiveRevision] = useState(0);
+  useEffect(() => { const sync = () => setLiveRevision(value => value + 1); window.addEventListener("platform:data-changed", sync); return () => window.removeEventListener("platform:data-changed", sync); }, []);
+  useEffect(() => { let live = true; fetch("/api/admin/settings", { cache: "no-store" }).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || "Баптауларды жүктеу мүмкін болмады"); if (live) { const merged = { ...defaults, ...data }; setValues(merged); setSaved(merged); } }).catch(reason => { if (live) setError(reason instanceof Error ? reason.message : "Баптауларды жүктеу мүмкін болмады"); }).finally(() => { if (live) setLoading(false); }); return () => { live = false; }; }, [liveRevision]);
   const dirty = JSON.stringify(values) !== JSON.stringify(saved);
   const section = definitions.find(item => item.id === active) || definitions[0];
   const update = (key: string, value: Value) => setValues(current => ({ ...current, [active]: { ...current[active], [key]: value } }));

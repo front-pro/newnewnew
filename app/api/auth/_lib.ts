@@ -242,6 +242,20 @@ export async function readStore(): Promise<Store> {
   const snapshot = normalizeStore(JSON.parse(row.payload));
   return readRelationalStore(db, snapshot);
 }
+export async function getStoreRevision(): Promise<string> {
+  const db = await getDatabase();
+  const row = db.prepare("SELECT updated_at AS revision FROM app_state WHERE id = 1").get() as { revision: string } | undefined;
+  return row?.revision || "0";
+}
+export async function getAuthenticatedStoreRevision(request: Request): Promise<string | null> {
+  const token = getSessionToken(request);
+  if (!token) return null;
+  const db = await getDatabase();
+  const row = db.prepare("SELECT s.expires_at AS expiresAt, u.payload AS userPayload, a.updated_at || ':' || coalesce((SELECT max(id) FROM audit_events), 0) AS revision FROM sessions s JOIN users u ON u.id = s.user_id CROSS JOIN app_state a WHERE s.token = ? AND a.id = 1").get(token) as { expiresAt: string; userPayload: string; revision: string } | undefined;
+  if (!row || Date.parse(row.expiresAt) <= Date.now()) return null;
+  const user = JSON.parse(row.userPayload) as User;
+  return user.suspendedAt ? null : row.revision;
+}
 export async function writeStore(store: Store) {
   const db = await getDatabase();
   const save = () => {
