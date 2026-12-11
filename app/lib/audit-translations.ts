@@ -30,7 +30,3 @@ const auditKazakhLabels: Record<string, string> = {
 export function translateAuditLabel(value: string, tr: (key: string) => string, locale: string) {
   return locale === "kk" ? auditKazakhLabels[value] || value : tr(value);
 }
-
-export function auditActorName(value: string) {
-  return value === "Әкімші" ? "Усенова Каракат" : value;
-}
