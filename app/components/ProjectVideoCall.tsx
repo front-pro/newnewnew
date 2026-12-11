@@ -20,13 +20,14 @@ function RemoteVideo({ stream, name }: { stream: MediaStream; name: string }) {
 
 export default function ProjectVideoCall({ project, user, onClose }: { project: Project; user: SessionUser; onClose: () => void }) {
   const { tr } = useLanguage();
-  const localVideo = useRef<HTMLVideoElement>(null), streamRef = useRef<MediaStream | null>(null), peers = useRef<Map<string, ApiPeer>>(new Map()), polling = useRef(false);
+  const localVideo = useRef<HTMLVideoElement>(null), streamRef = useRef<MediaStream | null>(null), mediaRequest = useRef<Promise<MediaStream> | null>(null), mounted = useRef(false), peers = useRef<Map<string, ApiPeer>>(new Map()), polling = useRef(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null), [remoteStreams, setRemoteStreams] = useState<Record<string, MediaStream>>({});
   const [participants, setParticipants] = useState<Participant[]>([]), [muted, setMuted] = useState(false), [cameraOff, setCameraOff] = useState(false), [error, setError] = useState(""), [state, setState] = useState("Қосылуда…"), [turnConfigured, setTurnConfigured] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const base = `/api/projects/${encodeURIComponent(project.id)}/calls`;
 
   useEffect(() => {
-    let active = true, heartbeat: number | undefined, participantTimer: number | undefined, signalTimer: number | undefined;
+    let active = true, heartbeat: number | undefined, participantTimer: number | undefined, signalTimer: number | undefined; mounted.current = true;
     const activePeers = peers.current;
     const send = async (recipientId: string, type: Signal["type"], payload: unknown) => {
       try { const response = await fetch(`${base}/signals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipientId, type, payload }) }); if (!response.ok && active) { const result = await response.json(); setError(tr(result.error || "Қоңырау сигналы жіберілмеді")); } }
@@ -58,8 +59,10 @@ export default function ProjectVideoCall({ project, user, onClose }: { project: 
         if (!configResponse.ok) throw new Error(configData.error || "Қоңырау баптауын алу мүмкін болмады");
         const config = configData as IceConfig;
         setTurnConfigured(config.turnConfigured);
-        const local = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
-        if (!active) { local.getTracks().forEach(track => track.stop()); return; }
+        const request = mediaRequest.current || (mediaRequest.current = navigator.mediaDevices.getUserMedia({ audio: true, video: true }));
+        let local: MediaStream;
+        try { local = await request; } catch (error) { if (mediaRequest.current === request) mediaRequest.current = null; throw error; }
+        if (!active) { if (!mounted.current) local.getTracks().forEach(track => track.stop()); return; }
         streamRef.current = local; setLocalStream(local); if (localVideo.current) localVideo.current.srcObject = local;
         const entered = await fetch(`${base}/presence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join" }) });
         const enteredData = await entered.json(); if (!entered.ok) throw new Error(enteredData.error || "Қоңырауға кіру мүмкін болмады");
@@ -100,26 +103,33 @@ export default function ProjectVideoCall({ project, user, onClose }: { project: 
           finally { polling.current = false; }
         }, 700);
       } catch (value) {
-        streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null;
-        if (active) { setState(tr("Қосылмады")); setError(value instanceof Error ? tr(value.message) : tr("Камера немесе микрофонды қосу мүмкін болмады.")); }
+        streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null; mediaRequest.current = null;
+        if (active) {
+          setState(tr("Қосылмады"));
+          const errorName = value instanceof DOMException || value instanceof Error ? value.name : "";
+          const errorMessage = value instanceof Error ? value.message.toLowerCase() : "";
+          if (["NotReadableError", "TrackStartError"].includes(errorName) || errorMessage.includes("device in use")) setError(tr("Камера немесе микрофон басқа бағдарламада қолданылып тұр. Басқа қоңырауды жауып, қайта қосылыңыз."));
+          else if (["NotAllowedError", "PermissionDeniedError"].includes(errorName)) setError(tr("Браузерге камера мен микрофонды пайдалануға рұқсат беріңіз."));
+          else setError(value instanceof Error ? tr(value.message) : tr("Камера немесе микрофонды қосу мүмкін болмады."));
+        }
       }
     }
     void run();
     return () => {
-      active = false;
+      active = false; mounted.current = false;
       if (heartbeat) window.clearInterval(heartbeat); if (participantTimer) window.clearInterval(participantTimer); if (signalTimer) window.clearInterval(signalTimer);
       for (const [id, peer] of activePeers) { void fetch(`${base}/signals`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ recipientId: id, type: "leave", payload: null }), keepalive: true }).catch(() => {}); peer.connection.close(); }
       activePeers.clear();
       void fetch(`${base}/presence`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "leave" }), keepalive: true }).catch(() => {});
       streamRef.current?.getTracks().forEach(track => track.stop()); streamRef.current = null;
     };
-  }, [base, user.id, tr]);
+  }, [base, user.id, tr, attempt]);
 
   useEffect(() => { if (localVideo.current && localStream) { localVideo.current.srcObject = localStream; void localVideo.current.play().catch(() => {}); } }, [localStream]);
   const remoteParticipants = participants.filter(person => person.id !== user.id);
   return <section className="fixed inset-0 z-[70] flex flex-col bg-slate-950 text-white" aria-label={tr("Жоба бейнеқоңырауы")}>
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-6"><div><h1 className="font-semibold">{project.name}</h1><p className="text-xs text-slate-400">{tr(state)} · {tr("Қатысушылар")}: {participants.length}/5</p></div><button onClick={onClose} className="rounded-xl border border-white/15 px-3 py-2 text-sm text-slate-200 hover:bg-white/10">{tr("Қоңыраудан шығу")}</button></header>
-    {error && <p role="status" className="mx-4 mt-3 rounded-xl border border-amber-400/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 sm:mx-6">{error}</p>}
+    {error && <div role="status" className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-300/10 px-3 py-2 text-xs text-amber-100 sm:mx-6"><span>{error}</span>{state === tr("Қосылмады") && <button onClick={() => { setError(""); setState(tr("Қосылуда…")); setAttempt(value => value + 1); }} className="rounded-lg border border-amber-200/40 px-3 py-1.5 font-semibold hover:bg-amber-100/10">{tr("Қайта қосылу")}</button>}</div>}
     {!turnConfigured && <p role="note" className="mx-4 mt-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs text-slate-300 sm:mx-6">{tr("Екі құрылғы да бірдей HTTPS серверіне кіріп, жоба мүшесі болуы керек. localhost әр құрылғыда бөлек.")}</p>}
     <div className="grid min-h-0 flex-1 auto-rows-fr grid-cols-1 gap-3 overflow-auto p-4 sm:grid-cols-2 sm:p-6">{remoteParticipants.map(person => remoteStreams[person.id] ? <RemoteVideo key={person.id} stream={remoteStreams[person.id]} name={person.name}/> : <div key={person.id} className="flex min-h-44 items-center justify-center rounded-2xl bg-slate-900 text-sm text-slate-300">{person.name} · {tr("Қосылуда…")}</div>)}<div className="relative min-h-44 overflow-hidden rounded-2xl bg-slate-900"><video ref={localVideo} autoPlay playsInline muted className={`size-full min-h-44 object-cover ${cameraOff ? "invisible" : ""}`}/>{cameraOff && <div className="absolute inset-0 flex items-center justify-center text-slate-400">{user.name.slice(0, 1).toUpperCase()}</div>}<span className="absolute bottom-3 left-3 rounded-full bg-black/55 px-3 py-1 text-xs">{tr("Сіз")}</span></div>{!remoteParticipants.length && <div className="flex min-h-44 items-center justify-center rounded-2xl border border-dashed border-white/20 px-6 text-center text-sm text-slate-400">{tr("Басқа команда мүшелері қосылғанша күтіңіз. Бұл жобаға рұқсаты бар команда мүшелері қоңырауға кіре алады.")}</div>}</div>
     <footer className="flex items-center justify-center gap-3 border-t border-white/10 px-4 py-4"><button title={tr(muted ? "Микрофонды қосу" : "Микрофонды өшіру")} aria-label={tr(muted ? "Микрофонды қосу" : "Микрофонды өшіру")} onClick={() => { const next = !muted; setMuted(next); streamRef.current?.getAudioTracks().forEach(track => { track.enabled = !next; }); }} className={`flex size-12 items-center justify-center rounded-full ${muted ? "bg-rose-600" : "bg-white/10 hover:bg-white/20"}`}><Icon name={muted ? "micOff" : "mic"}/></button><button title={tr(cameraOff ? "Камераны қосу" : "Камераны өшіру")} aria-label={tr(cameraOff ? "Камераны қосу" : "Камераны өшіру")} onClick={() => { const next = !cameraOff; setCameraOff(next); streamRef.current?.getVideoTracks().forEach(track => { track.enabled = !next; }); }} className={`flex size-12 items-center justify-center rounded-full ${cameraOff ? "bg-rose-600" : "bg-white/10 hover:bg-white/20"}`}><Icon name={cameraOff ? "cameraOff" : "camera"}/></button><button onClick={onClose} className={`${button} bg-rose-600 text-white hover:bg-rose-700`}>{tr("Аяқтау")}</button></footer>
