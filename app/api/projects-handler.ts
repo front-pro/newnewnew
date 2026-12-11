@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import type { TeamProject, ProjectTaskStatus } from "../lib/projects";
-import { appendAuditEvent, currentUser, readStore, withStoreLock, withStoreReadLock, writeStore } from "./auth/_lib";
+import { appendAuditEvent, clearProjectCallState, consumeProjectCallSignals, currentUser, enqueueProjectCallSignal, joinProjectCallPresence, listProjectCallPresence, readStore, removeProjectCallPresence, upsertProjectCallPresence, withStoreLock, withStoreReadLock, writeStore } from "./auth/_lib";
 
 const json = (data: unknown, status = 200) => NextResponse.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
 const fail = (error: string, status = 400) => json({ error }, status);
@@ -16,6 +16,43 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
   if (!user) return fail("Жүйеге кіріңіз", 401);
   const now = () => new Date().toISOString();
   const projectFor = (id: string) => store.projects.find(project => project.id === id && project.members.some(member => member.userId === user.id));
+  if (path[1] === "calls" && path.length === 3) {
+    const project = projectFor(path[0]);
+    if (!project) return fail("Жоба табылмады немесе қоңырауға рұқсатыңыз жоқ", 403);
+    const roomId = "main";
+    if (path[2] === "config" && method === "GET") {
+      const stunUrls = (process.env.KT_STUN_URLS || "stun:stun.l.google.com:19302").split(",").map(value => value.trim()).filter(Boolean);
+      const turnUrls = (process.env.KT_TURN_URLS || "").split(",").map(value => value.trim()).filter(Boolean);
+      const iceServers: { urls: string[]; username?: string; credential?: string }[] = stunUrls.length ? [{ urls: stunUrls }] : [];
+      if (turnUrls.length && process.env.KT_TURN_USERNAME && process.env.KT_TURN_CREDENTIAL) iceServers.push({ urls: turnUrls, username: process.env.KT_TURN_USERNAME, credential: process.env.KT_TURN_CREDENTIAL });
+      return json({ iceServers, maximumParticipants: 5, turnConfigured: iceServers.some(server => server.urls.some(entry => entry.startsWith("turn:"))) });
+    }
+    if (path[2] === "participants" && method === "GET") {
+      const presence = await listProjectCallPresence(project.id, roomId);
+      return json(presence.flatMap(entry => { const person = store.users.find(candidate => candidate.id === entry.userId); return person ? [{ id: person.id, name: person.name, avatar: person.avatar || null }] : []; }));
+    }
+    if (path[2] === "presence" && method === "POST") {
+      let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
+      if (body?.action === "leave") await removeProjectCallPresence(project.id, roomId, user.id);
+      else if (body?.action === "join") {
+        if (!(await joinProjectCallPresence(project.id, roomId, user.id))) return fail("Бір қоңырауға ең көбі 5 адам қатыса алады", 409);
+      } else if (body?.action === "heartbeat") await upsertProjectCallPresence(project.id, roomId, user.id);
+      else return fail("Қоңырау күйі қате");
+      return json({ ok: true });
+    }
+    if (path[2] === "signals" && method === "POST") {
+      let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
+      if (body?.action === "poll") return json(await consumeProjectCallSignals(project.id, roomId, user.id));
+      const recipientId = typeof body?.recipientId === "string" ? body.recipientId : "", type = body?.type;
+      if (!project.members.some(member => member.userId === recipientId) || recipientId === user.id || !["offer", "answer", "ice", "leave"].includes(type) || JSON.stringify(body?.payload ?? null).length > 32000) return fail("Қоңырау сигналы жарамсыз");
+      const present = await listProjectCallPresence(project.id, roomId);
+      if (!present.some(entry => entry.userId === recipientId)) return fail("Қатысушы қоңырауда жоқ", 409);
+      try { await enqueueProjectCallSignal(project.id, roomId, user.id, recipientId, type, body.payload); }
+      catch (error) { return fail(error instanceof Error ? error.message : "Қоңырау сигналын жіберу мүмкін болмады", 429); }
+      return json({ ok: true }, 201);
+    }
+    return fail("Қоңырау API жолы табылмады", 404);
+  }
   if (!path.length && method === "GET") return json(store.projects.filter(project => project.members.some(member => member.userId === user.id)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
   if (!path.length && method === "POST") {
     let body; try { body = await request.json(); } catch { return fail("Сұрау пішімі қате"); }
@@ -56,6 +93,7 @@ async function handleProjectRequestUnlocked(request: Request, path: string[]) {
   }
   if (path.length === 1 && method === "DELETE") {
     if (project.ownerId !== user.id) return fail("Жоба иесінің рұқсаты қажет", 403);
+    await clearProjectCallState(project.id);
     store.projects = store.projects.filter(item => item.id !== project.id); await writeStore(store);
     await appendAuditEvent({ workspaceId: project.workspaceId, actorId: user.id, action: "project.delete", resourceType: "project", resourceId: project.id });
     return json({ ok: true });

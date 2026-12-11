@@ -63,6 +63,8 @@ export const databaseSchema = `
   CREATE TABLE IF NOT EXISTS approvals (id TEXT PRIMARY KEY, document_id TEXT NOT NULL, workspace_id TEXT, requested_by TEXT NOT NULL, payload TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS activity_log (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, payload TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS history_trash (id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, payload TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS project_call_presence (project_id TEXT NOT NULL, room_id TEXT NOT NULL, user_id TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY(project_id, room_id, user_id));
+  CREATE TABLE IF NOT EXISTS project_call_signals (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT NOT NULL, room_id TEXT NOT NULL, sender_id TEXT NOT NULL, recipient_id TEXT NOT NULL, signal_type TEXT NOT NULL, payload TEXT NOT NULL, created_at TEXT NOT NULL);
 
   CREATE INDEX IF NOT EXISTS idx_sessions_user_id ON sessions(user_id);
   CREATE INDEX IF NOT EXISTS idx_documents_owner_updated ON documents(owner, updated_at DESC);
@@ -71,6 +73,8 @@ export const databaseSchema = `
   CREATE INDEX IF NOT EXISTS idx_analyses_owner ON analyses(owner);
   CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_events(created_at DESC, id DESC);
   CREATE INDEX IF NOT EXISTS idx_audit_actor_created ON audit_events(actor_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_project_call_presence_room ON project_call_presence(project_id, room_id, updated_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_project_call_signals_recipient ON project_call_signals(project_id, room_id, recipient_id, id);
   CREATE INDEX IF NOT EXISTS idx_document_versions_saved ON document_versions(document_id, saved_at DESC);
   CREATE TRIGGER IF NOT EXISTS audit_events_no_update BEFORE UPDATE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
   CREATE TRIGGER IF NOT EXISTS audit_events_no_delete BEFORE DELETE ON audit_events BEGIN SELECT RAISE(ABORT, 'audit_events is append-only'); END;
