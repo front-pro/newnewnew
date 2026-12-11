@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import os from "node:os";
 import nodePath from "node:path";
 import { readdir, stat } from "node:fs/promises";
-import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, deliverAuthEmail, getSessionToken, newToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, tokenHash, withRoleDefaults, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
+import { appendAuditEvent, consumeAuthRateLimit, cookieHeader, createSession, currentUser, deliverAuthEmail, getAuthenticatedStoreRevision, getSessionToken, newToken, publicUser, readRecentAuditEvents, readRecentRegistrationDates, readStore, sessionUserId, stamp, tokenHash, withRoleDefaults, withStoreLock, withStoreReadLock, writeStore } from "../auth/_lib";
 import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comparison";
 import type { Store, Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
@@ -61,6 +61,11 @@ function validAdminSetting(section: string, value: unknown): value is Record<str
 async function handle(request: Request) {
   try {
     const url = new URL(request.url), path = url.pathname.replace(/^\/api\/?/, "").split("/").filter(Boolean).map(decodeURIComponent), method = request.method;
+    if (path.length === 1 && path[0] === "sync" && method === "GET") {
+      const revision = await getAuthenticatedStoreRevision(request);
+      if (!revision) return fail("Жүйеге кіріңіз", 401);
+      return json({ revision });
+    }
     if (path[0] === "admin" && path[1] === "password-reset" && method === "POST") {
       const store = await readStore(), admin = await currentUser(request, store);
       if (admin?.role !== "admin") return fail("Бұл әрекет тек әкімшіге қолжетімді", admin ? 403 : 401);

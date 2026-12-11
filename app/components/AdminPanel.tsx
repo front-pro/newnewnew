@@ -68,6 +68,8 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
   const [dashboardRevision, setDashboardRevision] = useState(0);
   const [userLoading, setUserLoading] = useState(false);
   const [userRevision, setUserRevision] = useState(0);
+  const [liveRevision, setLiveRevision] = useState(0);
+  useEffect(() => { const sync = () => { setDashboardRevision(value => value + 1); setUserRevision(value => value + 1); setLiveRevision(value => value + 1); }; window.addEventListener("platform:data-changed", sync); return () => window.removeEventListener("platform:data-changed", sync); }, []);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [profileTarget, setProfileTarget] = useState<WorkspaceProps["users"][number] | null>(null);
   const profileCloseRef = useRef<HTMLButtonElement>(null);
@@ -154,13 +156,13 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     void refresh();
     const timer = window.setInterval(() => void refresh(), 30000);
     return () => { alive = false; window.clearInterval(timer); };
-  }, [props.sessionUser?.role, analyticsDays]);
+  }, [props.sessionUser?.role, analyticsDays, liveRevision]);
   useEffect(() => {
     if (adminSection !== "workflows" || props.sessionUser?.role !== "admin") return;
     let alive = true;
     fetch("/api/admin/approvals", { cache: "no-store" }).then(async response => { const data = await response.json(); if (!response.ok) throw new Error(data.error || tr("Бекітулерді алу мүмкін болмады")); if (alive) setApprovalRows(data); }).catch(error => { if (alive) setRecordsError(error instanceof Error ? error.message : tr("Бекітулерді алу мүмкін болмады")); });
     return () => { alive = false; };
-  }, [adminSection, props.sessionUser?.role, tr]);
+  }, [adminSection, props.sessionUser?.role, tr, liveRevision]);
   useEffect(() => {
     if (!(["documents", "audit"] as string[]).includes(adminSection) || props.sessionUser?.role !== "admin") return;
     let alive = true;
@@ -191,7 +193,7 @@ export default function AdminPanel({ props }: { props: WorkspaceProps }) {
     };
     void load();
     return () => { alive = false; };
-  }, [adminSection, props.sessionUser?.role, props.users, documentQuery, documentStatus, documentPage, auditQuery, auditTypeFilter, auditPeriod, auditPage, tr]);
+  }, [adminSection, props.sessionUser?.role, props.users, documentQuery, documentStatus, documentPage, auditQuery, auditTypeFilter, auditPeriod, auditPage, tr, liveRevision]);
   useEffect(() => {
     if (adminSection !== "users" || props.sessionUser?.role !== "admin") return;
     void props.refreshUsers().then(() => setRecordsError("")).catch(error => setRecordsError(error instanceof Error ? error.message : tr("Пайдаланушылар тізімін жаңарту мүмкін болмады")));

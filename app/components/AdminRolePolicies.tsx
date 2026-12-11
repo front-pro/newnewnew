@@ -25,6 +25,8 @@ export default function AdminRolePolicies() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [liveRevision, setLiveRevision] = useState(0);
+  useEffect(() => { const sync = () => setLiveRevision(value => value + 1); window.addEventListener("platform:data-changed", sync); return () => window.removeEventListener("platform:data-changed", sync); }, []);
   useEffect(() => {
     let live = true;
     fetch("/api/admin/roles", { cache: "no-store" }).then(async response => {
@@ -34,7 +36,7 @@ export default function AdminRolePolicies() {
       if (live) { setPolicies(next); setSaved(next); }
     }).catch(reason => { if (live) setError(reason instanceof Error ? reason.message : "Рөл құқықтарын алу мүмкін болмады"); }).finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
-  }, []);
+  }, [liveRevision]);
   const dirty = policies[active].join("|") !== saved[active].join("|");
   async function save() {
     setSaving(true); setError("");

@@ -161,6 +161,34 @@ function Workspace() {
         }
         if (user.role === "admin") await refreshUsers();
     }, [refreshUsers]);
+    const liveRevision = useRef("");
+    useEffect(() => {
+        if (!sessionUser) { liveRevision.current = ""; return; }
+        let active = true, running = false;
+        const refresh = async () => {
+            if (running || document.visibilityState !== "visible") return;
+            running = true;
+            try {
+                const response = await fetch("/api/sync", { cache: "no-store" });
+                if (response.status === 401) { setSessionUser(null); liveRevision.current = ""; return; }
+                if (!response.ok) return;
+                const data = await response.json();
+                if (!liveRevision.current) { liveRevision.current = data.revision; return; }
+                if (data.revision !== liveRevision.current) {
+                    liveRevision.current = data.revision;
+                    await refreshAccountData(sessionUser);
+                    const auth = await fetch("/api/auth/me", { cache: "no-store" });
+                    const current = await auth.json();
+                    if (current.user) setSessionUser(current.user);
+                    window.dispatchEvent(new CustomEvent("platform:data-changed", { detail: { revision: data.revision } }));
+                }
+            } catch { /* reconnect on the next short polling cycle */ }
+            finally { running = false; }
+        };
+        void refresh();
+        const timer = window.setInterval(() => { if (active) void refresh(); }, 1500);
+        return () => { active = false; window.clearInterval(timer); };
+    }, [sessionUser?.id, sessionUser?.role, refreshAccountData]);
     const restoreAccountDocument = useCallback(async () => {
         const response = await fetch("/api/documents/me");
         if (response.ok) {

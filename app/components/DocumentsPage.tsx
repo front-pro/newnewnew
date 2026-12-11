@@ -34,6 +34,7 @@ export default function DocumentsPage({ props, workspaceScope }: {
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [reload, setReload] = useState(0);
+    useEffect(() => { const sync = () => setReload(value => value + 1); window.addEventListener("platform:data-changed", sync); return () => window.removeEventListener("platform:data-changed", sync); }, []);
     const [query, setQuery] = useState("");
     const [folder, setFolder] = useState("all"), [favorites, setFavorites] = useState(false), [clause, setClause] = useState("");
     const [source, setSource] = useState("all");

@@ -28,6 +28,7 @@ export default function ApprovalInbox({ setNotice, workspaceId, onAddDocument }:
     }).catch(error => { if (!controller.signal.aborted) setNotice(error instanceof Error ? tr(error.message) : tr("Қате шықты")); });
     return () => controller.abort();
   }, [endpoint, setNotice, tr]);
+  useEffect(() => { const sync = () => { void load().catch(() => {}); }; window.addEventListener("platform:data-changed", sync); return () => window.removeEventListener("platform:data-changed", sync); }, [load]);
   async function decide(flow: Approval, decision: "approve" | "reject") {
     setBusy(flow.id);
     try {
