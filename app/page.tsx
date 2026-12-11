@@ -239,7 +239,7 @@ function Workspace() {
     const allNav: [
         Tab,
         string
-    ][] = activeWorkspaceId ? [["company", tr("Компаниялық жұмыс орны")], ...(sessionUser ? [["projects", tr("Жобалар")] as [Tab, string]] : []), ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string], ["projects", tr("Жобалар")] as [Tab, string]] : []), ...(sessionUser?.role === "admin" ? [["users", tr("Әкімші панелі")] as [Tab, string]] : []), ...(sessionUser && workspaces.length === 0 ? [["company", tr("Компаниялық жұмыс орны")] as [Tab, string]] : [])];
+    ][] = activeWorkspaceId ? [...(sessionUser ? [["projects", tr("Жобалар")] as [Tab, string]] : []), ...(tab === "editor" ? [["editor", tr("Құжат редакторы")] as [Tab, string]] : [])] : [["dashboard", tr("Басты бет")], ["compare", tr("Талдау (A/B)")], ["documents", tr("Құжаттар")], ["templates", tr("Үлгілер")], ["editor", tr("Редактор")], ["history", tr("Тарих")], ...(sessionUser ? [["approvals", tr("Бекітулер")] as [Tab, string], ["projects", tr("Жобалар")] as [Tab, string]] : []), ...(sessionUser?.role === "admin" ? [["users", tr("Әкімші панелі")] as [Tab, string]] : [])];
     const nav = allNav.filter(([id]) => id === "users" || id === "template-editor" || id === "projects" || canAccessModule(sessionUser, id));
     const handleFile = (setter: (s: string) => void) => async (e: ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
