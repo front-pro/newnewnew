@@ -7,6 +7,7 @@ import { analyzeComparison, type ComparisonChangeInput } from "../../lib/ai-comp
 import type { Store, Template, User } from "../auth/_lib";
 import { handleApprovalRequest, handleDocumentRequest } from "../documents-handler";
 import { handleWorkspaceRequest } from "../workspaces-handler";
+import { handleProjectRequest } from "../projects-handler";
 import { accessModules, canAccessModule, effectivePermissions } from "../../lib/access-control";
 
 type Clause = { n: string; text: string };
@@ -239,6 +240,7 @@ async function handle(request: Request) {
       if (user && !canAccessModule(user, "company")) return fail("Компания бөліміне қол жеткізуге рұқсат жоқ", 403);
       return await handleWorkspaceRequest(request, path.slice(1));
     }
+    if (path[0] === "projects") return await handleProjectRequest(request, path.slice(1));
     const store = await readStore(), user = await currentUser(request, store), role = user?.role || "guest";
     if (path[0] === "notifications") {
       if (!user) return fail("Жүйеге кіріңіз", 401);
@@ -524,7 +526,7 @@ async function handle(request: Request) {
 }
 const lockedHandle = (request: Request) => {
   const pathname = new URL(request.url).pathname;
-  const handlerOwnsLock = /^\/api\/(documents|approvals|workspaces)(\/|$)/.test(pathname) || (request.method === "POST" && pathname === "/api/analysis/run");
+  const handlerOwnsLock = /^\/api\/(documents|approvals|workspaces|projects)(\/|$)/.test(pathname) || (request.method === "POST" && pathname === "/api/analysis/run");
   if (handlerOwnsLock) return handle(request);
   return request.method === "GET" ? withStoreReadLock(() => handle(request)) : withStoreLock(() => handle(request));
 };

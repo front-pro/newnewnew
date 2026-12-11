@@ -6,7 +6,7 @@ const paths = {
   file: "M14 3H5v18h14V8l-5-5Zm0 0v6h5M8 13h8M8 17h6",
   template: "M3 4h18v16H3zM3 9h18M9 9v11", edit: "m15 4 5 5-11 11H4v-5L15 4Zm-2 2 5 5",
   history: "M3 11a9 9 0 1 1 2 7M3 4v7h7m2-4v6l4 2", users: "M16 21v-3a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v3m20 0v-3a4 4 0 0 0-4-4M13 4a4 4 0 0 1 0 8M13 6a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
-  company: "M4 21V3h12v18M16 10h4v11M8 7h4M8 11h4M8 15h4M9 21v-3h2v3",
+  company: "M4 21V3h12v18M16 10h4v11M8 7h4M8 11h4M8 15h4M9 21v-3h2v3", project: "M3 7h7l2 2h9v11H3V7Zm4 4h10m-10 4h7",
   check: "m5 12 4 4L19 6", shield: "m12 3 8 3v6c0 5-8 9-8 9s-8-4-8-9V6l8-3Zm-4 9 3 3 5-6",
   sun: "M12 2v2m0 16v2M2 12h2m16 0h2M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0",
   moon: "M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12", logout: "M9 4H4v16h5m6-14 6 6-6 6M8 12h13",
