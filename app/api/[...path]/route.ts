@@ -134,6 +134,14 @@ async function handle(request: Request) {
         return json({ role, permissions: [...new Set(permissions)] });
       }
       if (path[1] === "documents" && method === "GET") {
+        if (path.length === 3) {
+          const document = store.documents.find(item => item.id === path[2] && !item.deletedAt);
+          if (!document) return fail("Құжат табылмады", 404);
+          const owner = store.users.find(person => person.email === document.owner);
+          await appendAuditEvent({ actorId: admin.id, action: "admin.document.read", resourceType: "document", resourceId: document.id });
+          return json({ id: document.id, title: document.title, owner: owner?.name || document.owner, ownerEmail: document.owner, source: document.source, createdAt: document.createdAt, updatedAt: document.updatedAt, status: store.approvals.some(flow => flow.documentId === document.id && flow.status === "pending") ? "review" : "stored", versionCount: document.versions.length, versions: document.versions.map(version => ({ version: version.version, title: version.title, text: version.text, savedAt: version.savedAt })) });
+        }
+        if (path.length !== 2) return fail("API маршруты табылмады", 404);
         const params = url.searchParams, page = Math.max(1, Math.min(100000, Number(params.get("page")) || 1)), pageSize = 25;
         const query = (params.get("q") || "").trim().toLocaleLowerCase().slice(0, 200), status = params.get("status") || "all";
         const rows = store.documents.filter(document => !document.deletedAt).map(document => ({ id: document.id, title: document.title, owner: store.users.find(person => person.email === document.owner)?.name || document.owner, ownerEmail: document.owner, source: document.source, createdAt: document.createdAt, updatedAt: document.updatedAt, versions: document.versions.length, status: store.approvals.some(flow => flow.documentId === document.id && flow.status === "pending") ? "review" : "stored" })).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));

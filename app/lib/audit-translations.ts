@@ -1,7 +1,7 @@
 const auditKazakhLabels: Record<string, string> = {
   "account.delete": "Аккаунтты жою", "account.export": "Аккаунт деректерін экспорттау",
   "admin.impersonation.start": "Пайдаланушы аккаунтына кіру", "admin.impersonation.stop": "Пайдаланушы аккаунтынан шығу",
-  "admin.role_policy.update": "Рөл саясатын өзгерту", "admin.user.permissions_change": "Пайдаланушы рұқсаттарын өзгерту",
+  "admin.document.read": "Құжатты қарау", "admin.role_policy.update": "Рөл саясатын өзгерту", "admin.user.permissions_change": "Пайдаланушы рұқсаттарын өзгерту",
   "admin.user.reactivate": "Пайдаланушы аккаунтын қалпына келтіру", "admin.user.role_change": "Пайдаланушы рөлін өзгерту",
   "admin.user.suspend": "Пайдаланушы аккаунтын тоқтату", "approval.cancelled": "Бекітуден бас тарту",
   "approval.request": "Бекіту сұрауы", "approval.stale": "Бекіту деректері ескірген",
